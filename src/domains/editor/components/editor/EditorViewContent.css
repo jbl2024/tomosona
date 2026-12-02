@@ -16,6 +16,17 @@
   background: transparent;
 }
 
+/*
+ * Long-document rendering: offscreen top-level blocks skip layout and paint,
+ * so typing and scrolling stay proportional to the viewport, not the document.
+ * The `auto` in contain-intrinsic-size keeps the browser reusing each block's
+ * last rendered height so the scrollbar does not jump when blocks are skipped.
+ */
+.editor-holder .ProseMirror > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+}
+
 .editor-holder .ProseMirror > *,
 .editor-holder .ProseMirror li {
   position: relative;

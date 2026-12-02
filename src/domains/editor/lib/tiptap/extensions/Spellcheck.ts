@@ -1,5 +1,6 @@
 import { Extension, type Editor } from '@tiptap/vue-3'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import nspell from 'nspell'
@@ -304,6 +305,14 @@ function isIgnoredTextblock(node: ProseMirrorNode): boolean {
   return Boolean(node.type.spec.code) || node.type.name === 'codeBlock'
 }
 
+/** Builds the inline decoration used for every misspelled range. */
+function createSpellcheckInlineDecoration(from: number, to: number): Decoration {
+  return Decoration.inline(from, to, {
+    class: 'tomosona-spellcheck-error',
+    'data-spellcheck-error': 'true'
+  })
+}
+
 function collectSpellcheckDecorations(
   doc: ProseMirrorNode,
   language: SpellcheckLanguage,
@@ -311,13 +320,48 @@ function collectSpellcheckDecorations(
   options?: SpellcheckScanOptions
 ): DecorationSet {
   const decorations = collectSpellcheckDecorationRanges(doc, language, spellchecker, options).map((range) =>
-    Decoration.inline(range.from, range.to, {
-      class: 'tomosona-spellcheck-error',
-      'data-spellcheck-error': 'true'
-    })
+    createSpellcheckInlineDecoration(range.from, range.to)
   )
 
   return DecorationSet.create(doc, decorations)
+}
+
+/**
+ * Collects block-relative misspelled ranges for a single textblock.
+ *
+ * Reuses the per-block cache when the node is unchanged; otherwise scans and
+ * stores block-relative ranges so later transactions can reuse them.
+ */
+function collectSpellcheckTextblockRanges(
+  node: ProseMirrorNode,
+  language: SpellcheckLanguage,
+  spellchecker: Spellchecker,
+  options?: SpellcheckScanOptions
+): SpellcheckDecorationRange[] {
+  const cached = options?.textblockCache?.get(node)
+  if (cached) return cached
+
+  const blockRanges: SpellcheckDecorationRange[] = []
+  node.descendants((child, childPos) => {
+    if (!child.isText || !child.text || isCodeTextNode(child)) return true
+
+    const basePos = childPos + 1
+    let match: RegExpExecArray | null
+    SPELLCHECK_TOKEN_RE.lastIndex = 0
+    while ((match = SPELLCHECK_TOKEN_RE.exec(child.text)) !== null) {
+      const token = match[0]
+      if (!isSpellcheckWordIgnored(token, options) && !isSpellcheckWordKnown(spellchecker, token, language)) {
+        const from = basePos + match.index
+        const to = from + token.length
+        blockRanges.push({ from, to })
+      }
+    }
+
+    return true
+  })
+
+  options?.textblockCache?.set(node, blockRanges)
+  return blockRanges
 }
 
 /**
@@ -339,36 +383,113 @@ export function collectSpellcheckDecorationRanges(
     if (!node.isTextblock) return true
     if (isIgnoredTextblock(node)) return false
 
-    const cached = options?.textblockCache?.get(node)
-    if (cached) {
-      for (const range of cached) ranges.push({ from: pos + range.from, to: pos + range.to })
-      return false
+    for (const range of collectSpellcheckTextblockRanges(node, language, spellchecker, options)) {
+      ranges.push({ from: pos + range.from, to: pos + range.to })
     }
-    const blockRanges: SpellcheckDecorationRange[] = []
-    node.descendants((child, childPos) => {
-      if (!child.isText || !child.text || isCodeTextNode(child)) return true
-
-      const basePos = childPos + 1
-      let match: RegExpExecArray | null
-      SPELLCHECK_TOKEN_RE.lastIndex = 0
-      while ((match = SPELLCHECK_TOKEN_RE.exec(child.text)) !== null) {
-        const token = match[0]
-        if (!isSpellcheckWordIgnored(token, options) && !isSpellcheckWordKnown(spellchecker, token, language)) {
-          const from = basePos + match.index
-          const to = from + token.length
-          blockRanges.push({ from, to })
-        }
-      }
-
-      return true
-    })
-
-    options?.textblockCache?.set(node, blockRanges)
-    for (const range of blockRanges) ranges.push({ from: pos + range.from, to: pos + range.to })
     return false
   })
 
   return ranges
+}
+
+/**
+ * Collects document ranges affected by a transaction, in final-document coordinates.
+ *
+ * Each step map exposes its new-side range; mapping it through the remaining
+ * step maps yields the affected range on the final document. Deletions report
+ * an empty range that is widened by one position so the touched block still
+ * gets rescanned. Mark steps have empty maps, so their own range is used.
+ */
+function collectTransactionChangedRanges(tr: Transaction): { from: number; to: number }[] {
+  const ranges: { from: number; to: number }[] = []
+  tr.steps.forEach((step, index) => {
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
+      const rest = tr.mapping.slice(index + 1)
+      const from = rest.map(Math.max(0, step.from), -1)
+      const to = rest.map(step.to, 1)
+      ranges.push({ from, to: Math.max(to, from + 1) })
+      return
+    }
+    tr.mapping.maps[index].forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      const rest = tr.mapping.slice(index + 1)
+      const from = rest.map(newStart, -1)
+      const to = rest.map(newEnd, 1)
+      ranges.push({ from, to: Math.max(to, from + 1) })
+    })
+  })
+  return ranges
+}
+
+/**
+ * Finds textblocks intersecting the changed ranges, with a one-position margin
+ * so insertions at block boundaries include both adjacent blocks.
+ */
+function collectChangedTextblocks(
+  doc: ProseMirrorNode,
+  ranges: { from: number; to: number }[]
+): { node: ProseMirrorNode; pos: number }[] {
+  const blocks: { node: ProseMirrorNode; pos: number }[] = []
+  const seen = new Set<number>()
+  for (const range of ranges) {
+    const from = Math.max(0, range.from - 1)
+    const to = Math.min(doc.content.size, range.to + 1)
+    doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true
+      if (!seen.has(pos)) {
+        seen.add(pos)
+        blocks.push({ node, pos })
+      }
+      return false
+    })
+  }
+  return blocks
+}
+
+/**
+ * Updates decorations incrementally after a document change.
+ *
+ * Unchanged textblocks keep their mapped decorations; only textblocks
+ * intersecting the transaction's changed ranges are removed and rescanned.
+ * Full scans stay reserved for plugin init and explicit refresh metas.
+ */
+function updateSpellcheckState(
+  pluginState: SpellcheckPluginState,
+  tr: Transaction,
+  doc: ProseMirrorNode,
+  language: SpellcheckLanguage,
+  enabled: boolean,
+  options?: SpellcheckScanOptions
+): SpellcheckPluginState {
+  if (!enabled) {
+    return { language, decorations: DecorationSet.empty }
+  }
+  if (language !== pluginState.language) {
+    return buildSpellcheckState(doc, language, true, options)
+  }
+  const spellchecker = getSpellchecker(language)
+  if (!spellchecker) {
+    return { language, decorations: DecorationSet.empty }
+  }
+
+  const mapped = pluginState.decorations.map(tr.mapping, doc)
+  const changedRanges = collectTransactionChangedRanges(tr)
+  if (!changedRanges.length) {
+    return { language, decorations: mapped }
+  }
+
+  let decorations = mapped
+  for (const block of collectChangedTextblocks(doc, changedRanges)) {
+    // Decorations never cross textblock boundaries; the content range avoids
+    // removing a neighbor block's decoration that ends at this block's start.
+    decorations = decorations.remove(decorations.find(block.pos + 1, block.pos + block.node.nodeSize - 1))
+    if (isIgnoredTextblock(block.node)) continue
+    for (const range of collectSpellcheckTextblockRanges(block.node, language, spellchecker, options)) {
+      decorations = decorations.add(doc, [
+        createSpellcheckInlineDecoration(block.pos + range.from, block.pos + range.to)
+      ])
+    }
+  }
+  return { language, decorations }
 }
 
 function isSpellcheckWordIgnored(
@@ -527,7 +648,9 @@ export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>(
             }
 
             if (tr.docChanged) {
-              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored, textblockCache })
+              // Map existing decorations and rescan only the changed blocks;
+              // rebuilding the whole set per keystroke does not scale to long documents.
+              return updateSpellcheckState(pluginState, tr, newState.doc, language, enabled, { isWordIgnored, textblockCache })
             }
 
             return pluginState

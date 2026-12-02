@@ -30,6 +30,11 @@ describe('editor content styles contract', () => {
     expect(editorStyles).not.toContain(':deep(')
   })
 
+  it('skips layout and paint for offscreen top-level blocks', () => {
+    expect(editorStyles).toContain('content-visibility: auto;')
+    expect(editorStyles).toContain('contain-intrinsic-size: auto 3rem;')
+  })
+
   it('keeps required core selectors', () => {
     expect(editorStyles).toContain('.editor-content-shell')
     expect(editorStyles).toContain('.editor-holder .ProseMirror')

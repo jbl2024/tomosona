@@ -126,6 +126,39 @@ describe('SpellcheckExtension', () => {
     }
   })
 
+  it('maps decorations instead of rescanning unchanged blocks after edits', async () => {
+    await getSpellcheckSuggestions('en', 'wrld')
+    const isWordIgnored = vi.fn(() => false)
+    const editor = new Editor({
+      content: '<p>alpha wrld</p><p>beta wrld</p><p>gamma wrld</p>',
+      extensions: [StarterKit, SpellcheckExtension.configure({ getLanguage: () => 'en', isWordIgnored })]
+    })
+    try {
+      const decoratedTexts = () =>
+        getSpellcheckState(editor.state)
+          .decorations.find()
+          .map(({ from, to }) => editor.state.doc.textBetween(from, to))
+          .sort()
+      await vi.waitFor(() => expect(decoratedTexts()).toEqual(['wrld', 'wrld', 'wrld']))
+
+      isWordIgnored.mockClear()
+      const betaStart = editor.state.doc.child(0).nodeSize
+      editor.view.dispatch(editor.state.tr.insertText('errr ', betaStart + 6))
+      expect(decoratedTexts()).toEqual(['errr', 'wrld', 'wrld', 'wrld'])
+      // Only the edited block was rescanned: beta, errr, wrld.
+      expect(isWordIgnored).toHaveBeenCalledTimes(3)
+
+      editor.view.dispatch(editor.state.tr.delete(betaStart + 6, betaStart + 11))
+      expect(decoratedTexts()).toEqual(['wrld', 'wrld', 'wrld'])
+
+      // Splitting a block keeps decorations correct on both sides.
+      editor.view.dispatch(editor.state.tr.split(1 + 'alpha '.length))
+      expect(decoratedTexts()).toEqual(['wrld', 'wrld', 'wrld'])
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('reuses relative ranges after block insertion and deletion and refreshes language', () => {
     const editor = new Editor({ content: '<p>bonjour wrld</p><p>hello wrld</p>', extensions: [StarterKit] })
     const correct = vi.fn((word: string) => word === 'hello')
