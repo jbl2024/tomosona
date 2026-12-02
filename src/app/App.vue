@@ -51,7 +51,7 @@ import {
   updateWikilinksForRename,
   writePropertyTypeSchema
 } from '../shared/api/indexApi'
-import type { PathMove, WorkspaceFsChange } from '../shared/api/apiTypes'
+import type { WorkspaceFsChange } from '../shared/api/apiTypes'
 import { parseSearchSnippet } from '../shared/lib/searchSnippets'
 import { type SearchMode } from '../shared/lib/searchMode'
 import { hasActiveTextSelectionInEditor, shouldBlockGlobalShortcutsFromTarget } from '../shared/lib/shortcutTargets'
@@ -158,7 +158,7 @@ import { useAppWorkspaceController } from './composables/useAppWorkspaceControll
 import { useEditorState } from '../domains/editor/composables/useEditorState'
 import { useConstitutedContext } from '../domains/editor/composables/useConstitutedContext'
 import { useFilesystemState } from './composables/useFilesystemState'
-import { useWorkspaceState, type SidebarMode } from './composables/useWorkspaceState'
+import { useWorkspaceState } from './composables/useWorkspaceState'
 import { useFavoritesController } from '../domains/favorites/composables/useFavoritesController'
 import { applyDeferredPathMovesLocally, applyImmediatePathMovesLocally } from './lib/appShellPathMoveEffects'
 import { clearEditorStatusForPaths as clearEditorStatusForPathsInPane, documentPathsForPane } from './lib/appShellPane'
