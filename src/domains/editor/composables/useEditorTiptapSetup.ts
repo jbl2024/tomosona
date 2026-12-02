@@ -501,13 +501,6 @@ export function useEditorTiptapSetup(options: UseEditorTiptapSetupOptions) {
           return true
         }
       },
-      onUpdate: () => {
-        if (options.currentPath.value !== path) return
-        options.syncSlashMenuFromSelection({ preserveIndex: true })
-        options.syncAtMenuFromSelection({ preserveIndex: true })
-        options.updateTableToolbar()
-        options.syncWikilinkUiFromPluginState()
-      },
       onSelectionUpdate: () => {
         if (options.currentPath.value !== path) return
         const activePath = options.currentPath.value
@@ -515,20 +508,21 @@ export function useEditorTiptapSetup(options: UseEditorTiptapSetupOptions) {
           ? (options.shouldCaptureCaret ? options.shouldCaptureCaret(activePath) : true)
           : false
         if (activePath && allowCapture) options.captureCaret(activePath)
-        options.syncBlockHandleFromSelection()
-        options.syncSlashMenuFromSelection({ preserveIndex: true })
-        options.syncAtMenuFromSelection({ preserveIndex: true })
-        options.updateFormattingToolbar()
-        options.updateTableToolbar()
-        options.syncWikilinkUiFromPluginState()
       },
       onTransaction: (payload: { transaction: Transaction }) => {
         const { transaction } = payload
         if (transaction.docChanged) {
           options.onEditorDocChanged(path)
-          options.syncBlockHandleFromSelection()
         }
         if (options.currentPath.value !== path) return
+        // A keystroke emits transaction, selectionUpdate, and update. Keep UI
+        // work here so document geometry and menu state are read only once.
+        if (transaction.docChanged || transaction.selectionSet) {
+          options.syncBlockHandleFromSelection()
+          options.syncSlashMenuFromSelection({ preserveIndex: true })
+          options.syncAtMenuFromSelection({ preserveIndex: true })
+          options.updateFormattingToolbar()
+        }
         options.updateTableToolbar()
         options.syncWikilinkUiFromPluginState()
       }

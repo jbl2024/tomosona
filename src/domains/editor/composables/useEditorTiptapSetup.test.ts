@@ -148,8 +148,8 @@ describe('useEditorTiptapSetup', () => {
     const { setup, options } = createSetup()
     const editorOptions = setup.createEditorOptions('a.md') as any
 
-    editorOptions.onUpdate()
     editorOptions.onSelectionUpdate()
+    editorOptions.onTransaction({ transaction: { docChanged: false, selectionSet: true } })
     editorOptions.onTransaction({ transaction: { docChanged: true } })
 
     expect(options.syncSlashMenuFromSelection).toHaveBeenCalled()
@@ -168,6 +168,7 @@ describe('useEditorTiptapSetup', () => {
     const editorOptions = setup.createEditorOptions('a.md') as any
 
     editorOptions.onSelectionUpdate()
+    editorOptions.onTransaction({ transaction: { docChanged: false, selectionSet: true } })
 
     expect(options.captureCaret).not.toHaveBeenCalled()
     expect(options.syncSlashMenuFromSelection).toHaveBeenCalled()
@@ -218,9 +219,52 @@ describe('useEditorTiptapSetup', () => {
     )
 
     editorOptions.onSelectionUpdate()
+    editorOptions.onTransaction({ transaction: { docChanged: false, selectionSet: true } })
 
     expect(options.markAtActivatedByUser).toHaveBeenCalledTimes(1)
     expect(options.syncAtMenuFromSelection).toHaveBeenCalled()
+  })
+
+  it('updates chrome once per edit in a long document with spellcheck disabled', () => {
+    const { setup, options } = createSetup()
+    const editor = setup.createSessionEditor('a.md')
+    try {
+      editor.commands.setContent('<p>A long document paragraph.</p>'.repeat(500))
+      vi.clearAllMocks()
+      editor.view.dispatch(editor.state.tr.insertText('x', 2))
+      expect(options.onEditorDocChanged).toHaveBeenCalledTimes(1)
+      expect(options.captureCaret).toHaveBeenCalledTimes(1)
+      expect(options.syncBlockHandleFromSelection).toHaveBeenCalledTimes(1)
+      expect(options.syncSlashMenuFromSelection).toHaveBeenCalledTimes(1)
+      expect(options.syncAtMenuFromSelection).toHaveBeenCalledTimes(1)
+      expect(options.updateFormattingToolbar).toHaveBeenCalledTimes(1)
+      expect(options.updateTableToolbar).toHaveBeenCalledTimes(1)
+      expect(options.syncWikilinkUiFromPluginState).toHaveBeenCalledTimes(1)
+      expect(options.isSpellcheckWordIgnored).not.toHaveBeenCalled()
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('persists inactive document changes without updating active editor chrome', () => {
+    const { setup, options } = createSetup()
+    const editorOptions = setup.createEditorOptions('other.md') as any
+    editorOptions.onTransaction({ transaction: { docChanged: true, selectionSet: true } })
+    expect(options.onEditorDocChanged).toHaveBeenCalledWith('other.md')
+    expect(options.syncBlockHandleFromSelection).not.toHaveBeenCalled()
+    expect(options.updateTableToolbar).not.toHaveBeenCalled()
+    expect(options.syncWikilinkUiFromPluginState).not.toHaveBeenCalled()
+  })
+
+  it('syncs metadata-driven overlays without rereading selection geometry', () => {
+    const { setup, options } = createSetup()
+    const editorOptions = setup.createEditorOptions('a.md') as any
+    editorOptions.onTransaction({ transaction: { docChanged: false, selectionSet: false } })
+    expect(options.onEditorDocChanged).not.toHaveBeenCalled()
+    expect(options.syncBlockHandleFromSelection).not.toHaveBeenCalled()
+    expect(options.syncSlashMenuFromSelection).not.toHaveBeenCalled()
+    expect(options.updateTableToolbar).toHaveBeenCalledTimes(1)
+    expect(options.syncWikilinkUiFromPluginState).toHaveBeenCalledTimes(1)
   })
 
   it('handles wikilink and external link click behavior', async () => {
