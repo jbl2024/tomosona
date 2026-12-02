@@ -30,6 +30,7 @@ The idea is straightforward:
 - your notes stay as plain `.md` files that remain readable outside the app;
 - the app adds a local index under `.tomosona/` to power search and backlinks;
 - no cloud layer is required to organize, retrieve, and connect your notes.
+- opiniated default configuration
 
 ## Product Principles
 
