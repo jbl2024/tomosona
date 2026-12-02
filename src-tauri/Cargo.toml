@@ -1,6 +1,6 @@
 [package]
 name = "tomosona"
-version = "26.12.2002"
+version = "26.12.2003"
 description = "Local-first markdown editor"
 authors = ["you"]
 edition = "2021"

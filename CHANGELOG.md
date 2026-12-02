@@ -1,5 +1,10 @@
 # Changelog
 
+## [20261202.3] - 2026-12-02
+
+### Changed
+- chore: doc (ab8d35db)
+
 ## [20261202.2] - 2026-12-02
 
 ### Changed
