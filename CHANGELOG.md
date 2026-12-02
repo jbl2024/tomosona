@@ -1,5 +1,32 @@
 # Changelog
 
+## [20261202.2] - 2026-12-02
+
+### Changed
+- refactor(page-protection): use TryFrom for XNonce slices after chacha20poly1305 0.11 (7bdcb800)
+- Merge pull request #173 from jbl2024/dependabot/npm_and_yarn/mermaid-12.3.0 (2851e4af)
+- Merge pull request #171 from jbl2024/dependabot/npm_and_yarn/vue-tsc-3.3.14 (148570e3)
+- Merge pull request #172 from jbl2024/dependabot/npm_and_yarn/tiptap/extension-link-3.32.2 (76eb55ad)
+- Merge pull request #167 from jbl2024/dependabot/npm_and_yarn/codemirror/legacy-modes-6.5.5 (a6cb39a6)
+- Merge pull request #169 from jbl2024/dependabot/cargo/src-tauri/argon2-0.6.0 (7e0ece2e)
+- Merge pull request #168 from jbl2024/dependabot/cargo/src-tauri/chacha20poly1305-0.11.0 (ade830fd)
+- Merge pull request #166 from jbl2024/dependabot/cargo/src-tauri/serde_json-1.0.154 (48054c6f)
+- Merge pull request #164 from jbl2024/dependabot/cargo/src-tauri/tauri-plugin-opener-2.7.2 (171ea2fe)
+- Merge pull request #163 from jbl2024/dependabot/cargo/src-tauri/ignore-0.4.34 (a1989182)
+- perf(editor): skip offscreen block rendering and make spellcheck incremental (29c02515)
+- chore(deps): bump mermaid from 11.17.2 to 12.3.0 (d6a4fe6b)
+- chore(deps): bump @tiptap/extension-link from 3.32.1 to 3.32.2 (e4fea02a)
+- chore(deps-dev): bump vue-tsc from 3.3.11 to 3.3.14 (bcdead6f)
+- chore(deps): bump argon2 from 0.5.3 to 0.6.0 in /src-tauri (f3b97b4e)
+- chore(deps): bump chacha20poly1305 from 0.10.1 to 0.11.0 in /src-tauri (b8aab7f0)
+- chore(deps): bump @codemirror/legacy-modes from 6.5.4 to 6.5.5 (7e41c74f)
+- chore(deps): bump serde_json from 1.0.151 to 1.0.154 in /src-tauri (18a779f5)
+- chore(deps): bump tauri-plugin-opener from 2.7.0 to 2.7.2 in /src-tauri (37825ad7)
+- chore(deps): bump ignore from 0.4.33 to 0.4.34 in /src-tauri (179ee644)
+
+### Fixed
+- fix(deps): align tiptap and codemirror families for lockstep peer pins (615710b6)
+
 ## [20261202.1] - 2026-12-02
 
 ### Added
