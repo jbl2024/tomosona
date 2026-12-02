@@ -112,6 +112,21 @@ describe('useAppShellKeyboard', () => {
     scope.stop()
   })
 
+  it('routes Cmd/Ctrl+Shift+F to global search and leaves plain Cmd/Ctrl+F local', () => {
+    const { scope, actions } = createKeyboard()
+    const shiftEvent = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(shiftEvent)
+    expect(actions.openSearchPanel).toHaveBeenCalledTimes(1)
+    expect(shiftEvent.defaultPrevented).toBe(true)
+
+    const plainEvent = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(plainEvent)
+    expect(actions.openSearchPanel).toHaveBeenCalledTimes(1)
+    expect(plainEvent.defaultPrevented).toBe(false)
+
+    scope.stop()
+  })
+
   it('does not open or focus the terminal on Escape outside the panel', () => {
     const { scope, state, actions } = createKeyboard()
     state.terminalVisible.value = true

@@ -19,6 +19,12 @@ describe('shouldBlockGlobalShortcutsFromTarget', () => {
     expect(shouldBlockGlobalShortcutsFromTarget(input)).toBe(false)
   })
 
+  it('allows shortcuts in the editor local find input', () => {
+    const input = document.createElement('input')
+    input.setAttribute('data-editor-find-input', 'true')
+    expect(shouldBlockGlobalShortcutsFromTarget(input)).toBe(false)
+  })
+
   it('blocks contenteditable outside editor shell', () => {
     const div = document.createElement('div')
     div.setAttribute('contenteditable', 'true')

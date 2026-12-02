@@ -1925,7 +1925,13 @@ useAppShellKeyboard({
     moveActiveTabToAdjacentPane: (direction) => multiPane.moveActiveTabToAdjacentPane(direction),
     cycleRecentTab: cycleRecentTabWithAutosave,
     reopenLastClosedTab,
-    openSearchPanel,
+    // Cmd+Shift+F switches from local find to global search and carries the
+    // query typed so far; an empty or missing local query keeps the global one.
+    openSearchPanel: () => {
+      const localQuery = editorRef.value?.takeFindQuery()
+      if (localQuery && localQuery.trim()) searchQuery.value = localQuery
+      openSearchPanel()
+    },
     showExplorerForActiveFile,
     toggleSidebar: () => workspace.toggleSidebar(),
     toggleRightPane: () => workspace.toggleRightPane(),

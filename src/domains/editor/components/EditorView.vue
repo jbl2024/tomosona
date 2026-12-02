@@ -1189,6 +1189,16 @@ defineExpose({
     if (!element) return false
     element.scrollTop = Math.max(0, value)
     return true
+  },
+  /**
+   * Hands the local find query to the shell for the Cmd+Shift+F switch to
+   * global search. Closes local find; null when local find is already closed.
+   */
+  takeFindQuery: () => {
+    if (!findToolbar.open.value) return null
+    const query = findToolbar.query.value
+    findToolbar.closeToolbar()
+    return query
   }
 })
 </script>

@@ -96,6 +96,8 @@ type EditorSurfaceExposed = {
   getZoom: () => number
   getScrollTop: () => number
   setScrollTop: (value: number) => boolean
+  /** Local find query handed to the shell; null when local find is closed. */
+  takeFindQuery: () => string | null
 }
 
 const activeNotePath = computed(() => props.activeTab?.type === 'document' ? props.activeTab.path : '')
@@ -160,6 +162,7 @@ defineExpose<EditorSurfaceExposed>({
   getZoom: () => withEditor((editor) => editor.getZoom(), 1),
   getScrollTop: () => withEditor((editor) => editor.getScrollTop(), 0),
   setScrollTop: (value: number) => withEditor((editor) => editor.setScrollTop(value), false),
+  takeFindQuery: () => withEditor((editor) => editor.takeFindQuery(), null),
 })
 </script>
 

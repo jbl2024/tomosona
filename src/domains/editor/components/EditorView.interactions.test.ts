@@ -731,6 +731,62 @@ describe('EditorView interactions contract', () => {
     document.body.innerHTML = ''
   })
 
+  it('hands the local find query over for the Cmd+Shift+F switch to global search', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const editorRef = ref<unknown>(null)
+
+    const app = createApp(defineComponent({
+      setup() {
+        return () =>
+          h(EditorView, {
+            ref: editorRef,
+            path: 'a.md',
+            openPaths: ['a.md'],
+            openFile: async () => '# Title\n\nAlpha alpha ALPHA alphabet',
+            saveFile: async () => ({ persisted: true }),
+            renameFileFromTitle: async (valuePath: string, title: string) => ({ path: valuePath, title }),
+            loadLinkTargets: async () => ['a.md'],
+            loadLinkHeadings: async () => ['H1'],
+            loadPropertyTypeSchema: async () => ({}),
+            savePropertyTypeSchema: async () => {},
+            openLinkTarget: async () => true,
+            onStatus: () => {},
+            onOutline: () => {},
+            onProperties: () => {},
+            onPathRenamed: () => {}
+          })
+      }
+    }))
+
+    app.mount(root)
+    try {
+      await flushUi()
+
+      const exposed = editorRef.value as { takeFindQuery: () => string | null }
+      expect(exposed.takeFindQuery()).toBeNull()
+
+      const holder = root.querySelector('.editor-holder') as HTMLElement
+      holder.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }))
+      await flushUi()
+
+      const input = root.querySelector('[data-editor-find-input="true"]') as HTMLInputElement
+      input.value = 'alpha'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushUi()
+      expect(root.querySelectorAll('.tomosona-editor-find-match')).toHaveLength(4)
+
+      expect(exposed.takeFindQuery()).toBe('alpha')
+      await flushUi()
+      expect(root.querySelector('[data-editor-find-input="true"]')).toBeNull()
+      expect(root.querySelectorAll('.tomosona-editor-find-match')).toHaveLength(0)
+      expect(exposed.takeFindQuery()).toBeNull()
+    } finally {
+      app.unmount()
+      document.body.innerHTML = ''
+    }
+  })
+
   it('opens the editor-level mermaid preview dialog from a rendered mermaid block', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)

@@ -47,6 +47,8 @@ export type EditorPaneGridExposed = {
   getPaneScrollTop: (paneId: string) => number
   /** Applies a scroll offset once the pane's surface is ready. */
   setPaneScrollTop: (paneId: string, value: number) => Promise<boolean>
+  /** Local find query of the active pane; null when local find is closed. */
+  takeFindQuery: () => string | null
 }
 
 type EditorViewExposed = {
@@ -73,6 +75,7 @@ type EditorViewExposed = {
   saveOpenDocument: (path: string) => Promise<boolean>
   getScrollTop: () => number
   setScrollTop: (value: number) => boolean
+  takeFindQuery: () => string | null
 }
 
 const props = defineProps<{
@@ -374,6 +377,10 @@ async function setPaneScrollTop(paneId: string, value: number): Promise<boolean>
   return false
 }
 
+function takeFindQuery() {
+  return ensureCall((editor) => editor.takeFindQuery(), null)
+}
+
 defineExpose<EditorPaneGridExposed>({
   saveNow,
   saveOpenDocument,
@@ -398,6 +405,7 @@ defineExpose<EditorPaneGridExposed>({
   getZoom,
   getPaneScrollTop,
   setPaneScrollTop,
+  takeFindQuery,
 })
 
 onBeforeUnmount(() => {
