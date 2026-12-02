@@ -1,5 +1,18 @@
 # Changelog
 
+## [20261202.1] - 2026-12-02
+
+### Added
+- feat(editor): hand local find query to global search on Cmd+Shift+F (f4612017)
+
+### Changed
+- perf(editor): reuse unchanged blocks and batch layout reads (3f7aba00)
+- perf(editor): deduplicate toolbar updates during typing (b2298b8d)
+- perf(editor): cache spellcheck results for unchanged text blocks (5b582da2)
+
+### Fixed
+- fix(editor): keep find toolbar outside the note scroll surface (97bf5ab1)
+
 ## [20261106.3] - 2026-11-06
 
 ### Changed
