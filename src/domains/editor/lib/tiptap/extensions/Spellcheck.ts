@@ -18,6 +18,12 @@ import { resolveSpellcheckLanguage, type SpellcheckLanguage } from '../../../lib
  */
 type Spellchecker = ReturnType<typeof nspell>
 
+// Nodes are immutable; relative ranges survive edits before an unchanged block.
+type SpellcheckScanOptions = {
+  isWordIgnored?: (word: string) => boolean
+  textblockCache?: WeakMap<ProseMirrorNode, SpellcheckDecorationRange[]>
+}
+
 type SpellcheckPluginState = {
   language: SpellcheckLanguage
   decorations: DecorationSet
@@ -302,7 +308,7 @@ function collectSpellcheckDecorations(
   doc: ProseMirrorNode,
   language: SpellcheckLanguage,
   spellchecker: Spellchecker,
-  options?: { isWordIgnored?: (word: string) => boolean }
+  options?: SpellcheckScanOptions
 ): DecorationSet {
   const decorations = collectSpellcheckDecorationRanges(doc, language, spellchecker, options).map((range) =>
     Decoration.inline(range.from, range.to, {
@@ -318,12 +324,14 @@ function collectSpellcheckDecorations(
  * Collects raw ranges for all misspelled tokens in a document.
  *
  * Exported for tests and for keeping the decoration builder itself trivial.
+ * An optional cache stores block-relative ranges; discard it whenever language,
+ * dictionary, or ignored-word rules change. Weak keys do not retain deleted nodes.
  */
 export function collectSpellcheckDecorationRanges(
   doc: ProseMirrorNode,
   language: SpellcheckLanguage,
   spellchecker: Spellchecker,
-  options?: { isWordIgnored?: (word: string) => boolean }
+  options?: SpellcheckScanOptions
 ): SpellcheckDecorationRange[] {
   const ranges: SpellcheckDecorationRange[] = []
 
@@ -331,10 +339,16 @@ export function collectSpellcheckDecorationRanges(
     if (!node.isTextblock) return true
     if (isIgnoredTextblock(node)) return false
 
+    const cached = options?.textblockCache?.get(node)
+    if (cached) {
+      for (const range of cached) ranges.push({ from: pos + range.from, to: pos + range.to })
+      return false
+    }
+    const blockRanges: SpellcheckDecorationRange[] = []
     node.descendants((child, childPos) => {
       if (!child.isText || !child.text || isCodeTextNode(child)) return true
 
-      const basePos = pos + childPos + 1
+      const basePos = childPos + 1
       let match: RegExpExecArray | null
       SPELLCHECK_TOKEN_RE.lastIndex = 0
       while ((match = SPELLCHECK_TOKEN_RE.exec(child.text)) !== null) {
@@ -342,14 +356,16 @@ export function collectSpellcheckDecorationRanges(
         if (!isSpellcheckWordIgnored(token, options) && !isSpellcheckWordKnown(spellchecker, token, language)) {
           const from = basePos + match.index
           const to = from + token.length
-          ranges.push({ from, to })
+          blockRanges.push({ from, to })
         }
       }
 
       return true
     })
 
-    return true
+    options?.textblockCache?.set(node, blockRanges)
+    for (const range of blockRanges) ranges.push({ from: pos + range.from, to: pos + range.to })
+    return false
   })
 
   return ranges
@@ -357,7 +373,7 @@ export function collectSpellcheckDecorationRanges(
 
 function isSpellcheckWordIgnored(
   token: string,
-  options?: { isWordIgnored?: (word: string) => boolean }
+  options?: SpellcheckScanOptions
 ): boolean {
   const normalized = normalizeSpellcheckToken(token)
   if (!normalized) return false
@@ -391,7 +407,7 @@ function buildSpellcheckState(
   doc: ProseMirrorNode,
   language: SpellcheckLanguage,
   enabled: boolean,
-  options?: { isWordIgnored?: (word: string) => boolean }
+  options?: SpellcheckScanOptions
 ): SpellcheckPluginState {
   if (!enabled) {
     return {
@@ -489,6 +505,8 @@ export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>(
     const getLanguage = this.options.getLanguage
     const getEnabled = this.options.isEnabled ?? (() => true)
     const isWordIgnored = this.options.isWordIgnored
+    // Per-editor cache: refreshes also cover dictionary and ignored-word changes.
+    let textblockCache = new WeakMap<ProseMirrorNode, SpellcheckDecorationRange[]>()
 
     return [
       new Plugin<SpellcheckPluginState>({
@@ -496,7 +514,7 @@ export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>(
         state: {
           init: (_, state) => {
             const language = getLanguage()
-            return buildSpellcheckState(state.doc, language, getEnabled(), { isWordIgnored })
+            return buildSpellcheckState(state.doc, language, getEnabled(), { isWordIgnored, textblockCache })
           },
           apply(tr, pluginState, _oldState, newState) {
             const meta = tr.getMeta(SPELLCHECK_REFRESH_KEY) as SpellcheckRefreshMeta | undefined
@@ -504,11 +522,12 @@ export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>(
             const enabled = meta?.enabled ?? getEnabled()
 
             if (meta?.type === 'refresh') {
-              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored })
+              textblockCache = new WeakMap()
+              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored, textblockCache })
             }
 
             if (tr.docChanged) {
-              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored })
+              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored, textblockCache })
             }
 
             return pluginState

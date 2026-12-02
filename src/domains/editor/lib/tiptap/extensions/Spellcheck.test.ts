@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
-import { collectSpellcheckDecorationRanges, SpellcheckExtension, getSpellcheckState, getSpellcheckSuggestions } from './Spellcheck'
+import { collectSpellcheckDecorationRanges, SpellcheckExtension, getSpellcheckState, getSpellcheckSuggestions, refreshSpellcheckDecorations } from './Spellcheck'
 
 vi.setConfig({ testTimeout: 15000 })
 
@@ -89,6 +89,66 @@ describe('SpellcheckExtension', () => {
 
     expect(ranges).toHaveLength(0)
     editor.destroy()
+  })
+
+  it('checks only the edited block in a long document and keeps shifted ranges correct', async () => {
+    await getSpellcheckSuggestions('en', 'wrld')
+    const isWordIgnored = vi.fn(() => false)
+    const editor = new Editor({
+      content: '<p>Hello wrld</p>'.repeat(500),
+      extensions: [StarterKit, SpellcheckExtension.configure({ getLanguage: () => 'en', isWordIgnored })]
+    })
+    try {
+      // Settle the initial asynchronous dictionary refresh before measuring edits.
+      await vi.waitFor(() => expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(500))
+      await Promise.resolve()
+      isWordIgnored.mockClear()
+      editor.view.dispatch(editor.state.tr.insertText('Hello ', 1))
+      expect(isWordIgnored).toHaveBeenCalledTimes(3)
+      const ranges = getSpellcheckState(editor.state).decorations.find()
+      expect(ranges).toHaveLength(500)
+      expect(ranges.every(({ from, to }) => editor.state.doc.textBetween(from, to) === 'wrld')).toBe(true)
+
+      // Mark changes create a new block and must invalidate its spelling results.
+      editor.view.dispatch(editor.state.tr.addMark(ranges[0].from, ranges[0].to, editor.schema.marks.code.create()))
+      expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(499)
+      editor.commands.undo()
+      expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(500)
+
+      isWordIgnored.mockImplementation(() => true)
+      refreshSpellcheckDecorations(editor, 'en')
+      expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(0)
+      isWordIgnored.mockImplementation(() => false)
+      refreshSpellcheckDecorations(editor, 'en')
+      expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(500)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('reuses relative ranges after block insertion and deletion and refreshes language', () => {
+    const editor = new Editor({ content: '<p>bonjour wrld</p><p>hello wrld</p>', extensions: [StarterKit] })
+    const correct = vi.fn((word: string) => word === 'hello')
+    const options = { textblockCache: new WeakMap() }
+    const collect = () => collectSpellcheckDecorationRanges(editor.state.doc, 'en', { correct } as any, options)
+    try {
+      expect(collect()).toHaveLength(3)
+      correct.mockClear()
+      editor.view.dispatch(editor.state.tr.insert(0, editor.schema.nodes.paragraph.create(null, editor.schema.text('hello'))))
+      expect(collect()).toHaveLength(3)
+      expect(correct).toHaveBeenCalledTimes(1)
+      editor.view.dispatch(editor.state.tr.delete(0, editor.state.doc.firstChild!.nodeSize))
+      correct.mockClear()
+      const ranges = collect()
+      expect(correct).not.toHaveBeenCalled()
+      expect(ranges.map(({ from, to }) => editor.state.doc.textBetween(from, to))).toEqual(['bonjour', 'wrld', 'wrld'])
+      // A language refresh uses a fresh cache, even when node identities survive.
+      const french = { correct: (word: string) => word === 'bonjour' }
+      const refreshed = collectSpellcheckDecorationRanges(editor.state.doc, 'fr', french as any, { textblockCache: new WeakMap() })
+      expect(refreshed.map(({ from, to }) => editor.state.doc.textBetween(from, to))).toEqual(['wrld', 'hello', 'wrld'])
+    } finally {
+      editor.destroy()
+    }
   })
 
   it('returns ranked suggestions from the cached dictionary', async () => {
