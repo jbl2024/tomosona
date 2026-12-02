@@ -101,7 +101,7 @@ pub(crate) fn encrypt(content: &str, password: &str) -> Result<String> {
         .map_err(|_| ProtectionError::InvalidEnvelope)?;
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&header[29..53]),
+            &XNonce::try_from(&header[29..53]).map_err(|_| ProtectionError::InvalidEnvelope)?,
             Payload {
                 msg: content.as_bytes(),
                 aad: &header,
@@ -136,7 +136,7 @@ fn decrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<String> {
         XChaCha20Poly1305::new_from_slice(key).map_err(|_| ProtectionError::InvalidEnvelope)?;
     let plain = cipher
         .decrypt(
-            XNonce::from_slice(&header[29..53]),
+            &XNonce::try_from(&header[29..53]).map_err(|_| ProtectionError::InvalidEnvelope)?,
             Payload {
                 msg: &data[HEADER_LEN..],
                 aad: header,
@@ -228,7 +228,7 @@ pub(crate) fn encrypt_cached(path: &Path, content: &str) -> Result<String> {
         .map_err(|_| ProtectionError::InvalidEnvelope)?;
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&header[29..]),
+            &XNonce::try_from(&header[29..]).map_err(|_| ProtectionError::InvalidEnvelope)?,
             Payload {
                 msg: content.as_bytes(),
                 aad: &header,
