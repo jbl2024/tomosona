@@ -102,6 +102,8 @@ export type EditorFileLifecycleDocumentPort = {
   getHiddenHeading: (path: string) => string | null
   setHiddenHeading: (path: string, text: string) => void
   clearHiddenHeading: (path: string) => void
+  /** Converts an immutable block snapshot, optionally reusing cached conversions. */
+  serializeBlocksMarkdown?: (blocks: EditorBlock[]) => string
   serializeCurrentDocBlocks: () => EditorBlock[]
   serializeDocBlocksForPath: (path: string) => EditorBlock[]
   renderBlocks: (blocks: EditorBlock[]) => Promise<void>
@@ -219,6 +221,8 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
   const heavyRenderIdleSettleMs = options.heavyRenderIdleSettleMs ?? 48
   const heavyOverlayDelayMs = options.heavyOverlayDelayMs ?? 160
   const heavyRenderComplexityThreshold = options.heavyRenderComplexityThreshold ?? 4
+  const serializeBlocksMarkdown = documentPort.serializeBlocksMarkdown
+    ?? ((blocks: EditorBlock[]) => editorDataToMarkdown({ blocks }))
   const pendingManualSavePaths = new Set<string>()
 
   async function readSnapshot(path: string): Promise<ReadNoteSnapshotResult> {
@@ -523,7 +527,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         requestedTitle,
         savePath
       })
-      let bodyMarkdown = editorDataToMarkdown({ blocks: rawBlocks })
+      let bodyMarkdown = serializeBlocksMarkdown(rawBlocks)
       // While the title heading is hidden, it is derived state: regenerate it
       // from the post-rename file name stem so file name and first line stay
       // in sync (and self-heal after a sanitizing title edit).
@@ -658,7 +662,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
     sessionPort.setSaveError(path, '')
     try {
       const blocks = documentPort.serializeDocBlocksForPath(path)
-      const bodyMarkdown = editorDataToMarkdown({ blocks })
+      const bodyMarkdown = serializeBlocksMarkdown(blocks)
       const frontmatterState = documentPort.frontmatterByPath.value[path]
       const frontmatterYaml = documentPort.propertyEditorMode.value === 'raw'
         ? (documentPort.rawYamlByPath.value[path] ?? '')

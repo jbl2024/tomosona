@@ -1,3 +1,9 @@
+/**
+ * Bridges Tiptap nodes to Markdown-compatible blocks. The optional serializer
+ * caches immutable node snapshots; file lifecycle and persistence remain callers' responsibility.
+ */
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { editorDataToMarkdown } from '../markdownBlocks'
 import type { JSONContent } from '@tiptap/vue-3'
 import type { EditorBlock } from '../markdownBlocks'
 import { normalizeCalloutKind } from '../callouts'
@@ -225,9 +231,39 @@ function nodeToBlock(node: JSONContent): EditorBlock | null {
   }
 }
 
+/** Converts a JSON document to blocks, omitting unsupported node types. */
 export function fromTiptapDoc(doc: JSONContent | null | undefined): EditorBlock[] {
   const nodes = Array.isArray(doc?.content) ? doc!.content! : []
   return nodes
     .map((node) => nodeToBlock(node))
     .filter((block): block is EditorBlock => Boolean(block))
+}
+
+/**
+ * Owns per-editor serialization caches keyed by immutable ProseMirror nodes.
+ * Returned blocks are read-only snapshots: consumers must not mutate them.
+ * Weak keys allow closed documents and discarded undo history to be collected.
+ */
+export function createDocumentSerializer() {
+  const blocks = new WeakMap<ProseMirrorNode, EditorBlock | null>()
+  const blockCache = new WeakMap<EditorBlock, string>()
+
+  function serializeBlocks(doc: ProseMirrorNode): EditorBlock[] {
+    const result: EditorBlock[] = []
+    doc.forEach((node) => {
+      let block = blocks.get(node)
+      if (block === undefined) {
+        block = nodeToBlock(node.toJSON())
+        blocks.set(node, block)
+      }
+      if (block) result.push(block)
+    })
+    return result
+  }
+
+  function serializeMarkdown(snapshot: EditorBlock[]): string {
+    return editorDataToMarkdown({ blocks: snapshot }, { blockCache })
+  }
+
+  return { serializeBlocks, serializeMarkdown }
 }

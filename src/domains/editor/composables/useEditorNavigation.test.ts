@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Editor } from '@tiptap/vue-3'
+import StarterKit from '@tiptap/starter-kit'
+import { Editor } from '@tiptap/vue-3'
 import { useEditorNavigation } from './useEditorNavigation'
 
 type DescNode = {
@@ -38,6 +39,8 @@ function createEditor(nodes: Array<{ node: DescNode; pos: number }>) {
   const editor = {
     state: {
       doc: {
+        type: { name: 'doc' },
+        forEach: (fn: (node: unknown) => void) => nodes.forEach(({ node }) => fn({ ...node, isTextblock: true })),
         descendants: (fn: (node: DescNode, pos: number) => boolean | void) => {
           for (const entry of nodes) {
             if (fn(entry.node, entry.pos) === false) return
@@ -89,6 +92,33 @@ function createEditor(nodes: Array<{ node: DescNode; pos: number }>) {
 }
 
 describe('useEditorNavigation', () => {
+  it('reuses unchanged subtrees and updates headings after edits, undo, and editor switches', () => {
+    const first = new Editor({ extensions: [StarterKit], content: '<blockquote><h2>Nested</h2><p>Body</p></blockquote><h1>End</h1>' })
+    const second = new Editor({ extensions: [StarterKit], content: '<h3>Other</h3>' })
+    let active = first
+    const nav = useEditorNavigation({ getEditor: () => active, emitOutline: vi.fn(), normalizeHeadingAnchor: (v) => v, slugifyHeading: (v) => v, normalizeBlockId: (v) => v })
+    try {
+      expect(nav.parseOutlineFromDoc()).toEqual([{ level: 2, text: 'Nested' }, { level: 1, text: 'End' }])
+      const unchanged = first.state.doc.firstChild!
+      const walk = vi.spyOn(unchanged, 'forEach')
+      const lastStart = unchanged.nodeSize
+      first.view.dispatch(first.state.tr.insertText('New ', lastStart + 1))
+      expect(nav.parseOutlineFromDoc()[1].text).toBe('New End')
+      expect(walk).not.toHaveBeenCalled()
+      first.commands.undo()
+      expect(nav.parseOutlineFromDoc()[1].text).toBe('End')
+      first.view.dispatch(first.state.tr.delete(0, first.state.doc.firstChild!.nodeSize))
+      expect(nav.parseOutlineFromDoc()).toEqual([{ level: 1, text: 'End' }])
+      active = second
+      expect(nav.parseOutlineFromDoc()).toEqual([{ level: 3, text: 'Other' }])
+      active = first
+      expect(nav.parseOutlineFromDoc()).toEqual([{ level: 1, text: 'End' }])
+    } finally {
+      first.destroy()
+      second.destroy()
+    }
+  })
+
   it('parses outline from body headings', () => {
     const { editor } = createEditor([
       { pos: 1, node: { type: { name: 'heading' }, attrs: { level: 1 }, textContent: 'Title heading' } },

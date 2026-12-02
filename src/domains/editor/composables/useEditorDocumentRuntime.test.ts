@@ -41,7 +41,8 @@ function createEditorStub() {
     getJSON: vi.fn(() => ({ type: 'doc', content: [] })),
     state: {
       doc: {
-        descendants: vi.fn()
+        descendants: vi.fn(),
+        forEach: vi.fn()
       }
     },
     chain: vi.fn(() => ({

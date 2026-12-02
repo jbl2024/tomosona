@@ -33,6 +33,9 @@ type EditorFindMeta =
     type: 'clear'
   }
 
+// Block-relative matches remain valid when an unchanged node moves.
+type MatchCache = WeakMap<ProseMirrorNode, EditorFindMatch[]>
+
 const EMPTY_DECORATIONS = DecorationSet.empty
 
 function isWordChar(value: string | undefined): boolean {
@@ -84,7 +87,8 @@ function findMatchesInText(
 function collectTextblockMatches(
   doc: ProseMirrorNode,
   query: string,
-  options: { caseSensitive: boolean; wholeWord: boolean }
+  options: { caseSensitive: boolean; wholeWord: boolean },
+  cache: MatchCache
 ): EditorFindMatch[] {
   const trimmedQuery = query.trim()
   if (!trimmedQuery) return []
@@ -94,22 +98,32 @@ function collectTextblockMatches(
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true
 
+    const cached = cache.get(node)
+    if (cached) {
+      for (const match of cached) matches.push({ from: pos + match.from, to: pos + match.to })
+      return false
+    }
     const blockText = node.textContent
-    if (!blockText) return true
+    if (!blockText) {
+      cache.set(node, [])
+      return false
+    }
 
     const positionMap: number[] = []
     node.descendants((child, childPos) => {
       if (!child.isText) return true
       const text = child.text ?? ''
-      const start = pos + childPos + 1
+      const start = childPos + 1
       for (let index = 0; index < text.length; index += 1) {
         positionMap.push(start + index)
       }
       return true
     })
 
-    matches.push(...findMatchesInText(blockText, positionMap, trimmedQuery, options))
-    return true
+    const localMatches = findMatchesInText(blockText, positionMap, trimmedQuery, options)
+    cache.set(node, localMatches)
+    for (const match of localMatches) matches.push({ from: pos + match.from, to: pos + match.to })
+    return false
   })
 
   return matches
@@ -135,13 +149,14 @@ function buildDecorations(matches: EditorFindMatch[], activeIndex: number) {
 
 function buildState(
   doc: ProseMirrorNode,
-  current: Pick<EditorFindPluginState, 'query' | 'caseSensitive' | 'wholeWord' | 'activeIndex'>
+  current: Pick<EditorFindPluginState, 'query' | 'caseSensitive' | 'wholeWord' | 'activeIndex'>,
+  cache: MatchCache
 ): EditorFindPluginState {
   const query = current.query.trim()
   const matches = collectTextblockMatches(doc, query, {
     caseSensitive: current.caseSensitive,
     wholeWord: current.wholeWord
-  })
+  }, cache)
   const activeIndex = query ? clampActiveIndex(current.activeIndex, matches.length) : -1
 
   return {
@@ -170,6 +185,7 @@ export const EDITOR_FIND_PLUGIN_KEY = new PluginKey<EditorFindPluginState>('tomo
 export const EditorFindExtension = Extension.create({
   name: 'editorFind',
   addProseMirrorPlugins() {
+    let cache: MatchCache = new WeakMap()
     return [
       new Plugin<EditorFindPluginState>({
         key: EDITOR_FIND_PLUGIN_KEY,
@@ -179,6 +195,7 @@ export const EditorFindExtension = Extension.create({
             const meta = tr.getMeta(EDITOR_FIND_PLUGIN_KEY) as EditorFindMeta | undefined
 
             if (meta?.type === 'clear') {
+              cache = new WeakMap()
               return createEmptyState(newState.doc)
             }
 
@@ -192,16 +209,17 @@ export const EditorFindExtension = Extension.create({
             }
 
             if (meta?.type === 'set-search') {
+              cache = new WeakMap()
               return buildState(newState.doc, {
                 query: meta.query ?? pluginState.query,
                 caseSensitive: meta.caseSensitive ?? pluginState.caseSensitive,
                 wholeWord: meta.wholeWord ?? pluginState.wholeWord,
                 activeIndex: meta.activeIndex ?? pluginState.activeIndex
-              })
+              }, cache)
             }
 
             if (tr.docChanged && pluginState.query) {
-              return buildState(newState.doc, pluginState)
+              return buildState(newState.doc, pluginState, cache)
             }
 
             if (tr.docChanged) {

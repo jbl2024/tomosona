@@ -1,3 +1,4 @@
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/vue-3'
 import { setPassageHighlight } from '../lib/tiptap/extensions/PassageHighlight'
 import { snippetRevealTargets } from '../../../shared/lib/searchSnippets'
@@ -51,6 +52,24 @@ function clamp(value: number, min: number, max: number): number {
  * Creates navigation helpers bound to the current TipTap editor instance.
  */
 export function useEditorNavigation(options: UseEditorNavigationOptions) {
+  // Immutable subtrees keep their outline across edits elsewhere and undo.
+  const outlineCache = new WeakMap<ProseMirrorNode, EditorHeadingNode[]>()
+  function collectOutline(node: ProseMirrorNode): EditorHeadingNode[] {
+    const cached = outlineCache.get(node)
+    if (cached) return cached
+    const headings: EditorHeadingNode[] = []
+    if (node.type.name === 'heading') {
+      const text = node.textContent.trim()
+      const rawLevel = Number(node.attrs.level ?? 2)
+      const level = (rawLevel >= 1 && rawLevel <= 3 ? rawLevel : 3) as 1 | 2 | 3
+      if (text) headings.push({ level, text })
+    } else if (!node.isTextblock) {
+      node.forEach((child) => headings.push(...collectOutline(child)))
+    }
+    outlineCache.set(node, headings)
+    return headings
+  }
+
   let outlineTimer: ReturnType<typeof setTimeout> | null = null
 
   function scrollPosIntoCenter(pos: number) {
@@ -97,17 +116,7 @@ export function useEditorNavigation(options: UseEditorNavigationOptions) {
     const editor = options.getEditor()
     if (!editor) return []
 
-    const out: EditorHeadingNode[] = []
-    editor.state.doc.descendants((node) => {
-      if (node.type.name !== 'heading') return
-      const text = node.textContent.trim()
-      if (!text) return
-      const rawLevel = Number(node.attrs.level ?? 2)
-      const level = (rawLevel >= 1 && rawLevel <= 3 ? rawLevel : 3) as 1 | 2 | 3
-      out.push({ level, text })
-    })
-
-    return out
+    return collectOutline(editor.state.doc).map((heading) => ({ ...heading }))
   }
 
   /** Debounces outline emission to avoid flooding parent listeners during typing. */

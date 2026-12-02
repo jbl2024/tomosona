@@ -10,9 +10,8 @@ import { useEditorPathWatchers } from './useEditorPathWatchers'
 import { useEditorTitleState } from './useEditorTitleState'
 import { useEditorMountedSessions } from './useEditorMountedSessions'
 import { useDocumentEditorSessions, type PaneId } from './useDocumentEditorSessions'
-import { editorDataToMarkdown } from '../lib/markdownBlocks'
 import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
-import { fromTiptapDoc } from '../lib/tiptap/tiptapDocToEditorBlocks'
+import { createDocumentSerializer } from '../lib/tiptap/tiptapDocToEditorBlocks'
 import type { EditorBlock } from '../lib/markdownBlocks'
 import type { FrontmatterEnvelope } from '../lib/frontmatter'
 import type {
@@ -158,17 +157,19 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
     scheduleAutosave(path)
   }
 
+  const documentSerializer = createDocumentSerializer()
+
   function serializeCurrentDocBlocks(): EditorBlock[] {
     const editor = session.activeEditor.value
     if (!editor) return []
-    return fromTiptapDoc(editor.getJSON())
+    return documentSerializer.serializeBlocks(editor.state.doc)
   }
 
   /** Serializes the blocks of any open document session, not just the active one. */
   function serializeDocBlocksForPath(path: string): EditorBlock[] {
     const editor = getSession(path)?.editor ?? null
     if (!editor) return []
-    return fromTiptapDoc(editor.getJSON())
+    return documentSerializer.serializeBlocks(editor.state.doc)
   }
 
   /**
@@ -227,7 +228,7 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
   } = useFrontmatterProperties({
     currentPath,
     getCurrentTitle: () => currentTitle.value,
-    getCurrentBodyMarkdown: () => editorDataToMarkdown({ blocks: serializeCurrentDocBlocks() }),
+    getCurrentBodyMarkdown: () => documentSerializer.serializeMarkdown(serializeCurrentDocBlocks()),
     loadPropertyTypeSchema: input.loadPropertyTypeSchema,
     savePropertyTypeSchema: input.savePropertyTypeSchema,
     onDirty: (path) => markPathDirtyAndQueueAutosave(path),
@@ -358,6 +359,7 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
       setHiddenHeading: titleState.setHiddenHeading,
       clearHiddenHeading: titleState.clearHiddenHeading,
       serializeCurrentDocBlocks,
+      serializeBlocksMarkdown: documentSerializer.serializeMarkdown,
       serializeDocBlocksForPath,
       renderBlocks
     },

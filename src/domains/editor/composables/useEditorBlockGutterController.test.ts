@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEditorBlockGutterController } from './useEditorBlockGutterController'
 
 function createSelection(nodeType: string, attrs: Record<string, unknown> = {}, text = 'Hello') {
@@ -56,6 +56,31 @@ function createEditorHarness() {
 }
 
 describe('useEditorBlockGutterController', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  it('coalesces geometry reads and cancels pending work when cleared', () => {
+    const harness = createEditorHarness()
+    const readRect = vi.spyOn(harness.holder.value, 'getBoundingClientRect')
+    const controller = useEditorBlockGutterController({ getEditor: () => harness.editor, holder: harness.holder, titleEditorFocused: harness.titleEditorFocused })
+    controller.syncSelectionTarget()
+    controller.scheduleAnchor()
+    controller.syncSelectionTarget()
+    expect(readRect).not.toHaveBeenCalled()
+    harness.holder.value.scrollTop = 100
+    vi.advanceTimersToNextFrame()
+    expect(readRect).toHaveBeenCalledTimes(1)
+    expect(controller.anchorRect.value?.top).toBe(182)
+    controller.scheduleAnchor()
+    controller.clear()
+    vi.advanceTimersToNextFrame()
+    expect(readRect).toHaveBeenCalledTimes(1)
+    expect(controller.anchorRect.value).toBeNull()
+    controller.syncSelectionTarget()
+    controller.syncAnchor()
+    vi.advanceTimersToNextFrame()
+    expect(readRect).toHaveBeenCalledTimes(2)
+  })
+
   it('resolves the current block target and anchor from the active selection', () => {
     const harness = createEditorHarness()
     const controller = useEditorBlockGutterController({
@@ -65,6 +90,7 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
 
     expect(controller.target.value).toMatchObject({
       pos: 1,
@@ -82,6 +108,7 @@ describe('useEditorBlockGutterController', () => {
 
     harness.editor.state.selection = createSelection('paragraph', {}, 'Body')
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
     expect(controller.target.value).toMatchObject({
       nodeType: 'paragraph',
       text: 'Body'
@@ -119,6 +146,7 @@ describe('useEditorBlockGutterController', () => {
       }
     } as any
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
     expect(controller.target.value).toMatchObject({
       nodeType: 'bulletList',
       text: 'Item'
@@ -143,6 +171,7 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
 
     // left must use editor.view.dom.left (80), not the indented block's left (120)
     expect(controller.anchorRect.value?.left).toBe(64) // 80 - 20 + 4
@@ -162,6 +191,7 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
 
     expect(controller.resolveToolbarPlacement(180)).toEqual({
       left: 12,
@@ -184,6 +214,7 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
 
     expect(controller.shouldShowToolbarLabel(120)).toBe(true)
   })
@@ -197,10 +228,12 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
     controller.openMenu()
 
     harness.editor.state.selection = createSelection('paragraph', {}, 'Body')
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
 
     expect(controller.target.value?.nodeType).toBe('paragraph')
     expect(controller.menuTarget.value?.nodeType).toBe('heading')
@@ -221,6 +254,7 @@ describe('useEditorBlockGutterController', () => {
     })
 
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
     expect(controller.visible.value).toBe(true)
 
     harness.editor.isFocused = false
@@ -231,6 +265,7 @@ describe('useEditorBlockGutterController', () => {
     harness.editor.isFocused = true
     harness.editor.view.hasFocus = () => true
     controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
     controller.openMenu()
     harness.editor.isFocused = false
     harness.editor.view.hasFocus = () => false

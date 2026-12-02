@@ -498,14 +498,16 @@ describe('useEditorChromeRuntime', () => {
     const secondMount = harness.runtime.dialogsAndLifecycle.onMountInit()
     await nextTick()
 
-    expect(frameCallbacks).toHaveLength(2)
+    // One shared geometry frame, then one mousedown bind per mount attempt.
+    expect(frameCallbacks).toHaveLength(3)
     const mousedownAddsBeforeFrames = addEventListenerSpy.mock.calls.filter(([name]) => name === 'mousedown').length
 
     frameCallbacks[0]?.(0)
+    frameCallbacks[1]?.(0)
     await firstMount
     expect(addEventListenerSpy.mock.calls.filter(([name]) => name === 'mousedown')).toHaveLength(mousedownAddsBeforeFrames)
 
-    frameCallbacks[1]?.(0)
+    frameCallbacks[2]?.(0)
     await secondMount
     expect(addEventListenerSpy.mock.calls.filter(([name]) => name === 'mousedown')).toHaveLength(mousedownAddsBeforeFrames + 1)
   })

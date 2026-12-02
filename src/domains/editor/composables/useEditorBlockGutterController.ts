@@ -17,6 +17,7 @@ export function useEditorBlockGutterController(options: {
   holder: Ref<HTMLDivElement | null>
   titleEditorFocused: Ref<boolean>
 }) {
+  let anchorFrame: number | null = null
   const gutterGapPx = 8
   const gutterButtonSizePx = 28
   const gutterControlGapPx = 6
@@ -70,13 +71,24 @@ export function useEditorBlockGutterController(options: {
     const titleFocused = options.titleEditorFocused.value
     target.value = titleFocused ? null : toSelectionBlockMenuTarget(editor)
     selectionTargets.value = titleFocused ? [] : toSelectionBlockMenuTargets(editor)
-    syncAnchor()
+    scheduleAnchor()
+  }
+
+  /** Coalesces geometry reads using the latest active editor and selection. */
+  function scheduleAnchor() {
+    if (anchorFrame !== null) return
+    anchorFrame = requestAnimationFrame(() => {
+      anchorFrame = null
+      syncAnchor()
+    })
   }
 
   /**
    * Recomputes the toolbar anchor for the currently active gutter target.
    */
   function syncAnchor() {
+    if (anchorFrame !== null) cancelAnimationFrame(anchorFrame)
+    anchorFrame = null
     const editor = options.getEditor()
     const holder = options.holder.value
     const nextTarget = activeTarget.value
@@ -162,6 +174,8 @@ export function useEditorBlockGutterController(options: {
   }
 
   function clear() {
+    if (anchorFrame !== null) cancelAnimationFrame(anchorFrame)
+    anchorFrame = null
     target.value = null
     selectionTargets.value = []
     menuTarget.value = null
@@ -184,6 +198,7 @@ export function useEditorBlockGutterController(options: {
     syncContentFocus,
     syncSelectionTarget,
     syncAnchor,
+    scheduleAnchor,
     resolveToolbarPlacement,
     shouldShowToolbarLabel,
     openMenu,

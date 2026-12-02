@@ -874,7 +874,7 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
 
   function onDocumentContentChanged() {
     findToolbar.syncFromEditor()
-    blockGutter.syncAnchor()
+    blockGutter.scheduleAnchor()
   }
 
   const toolbars = {

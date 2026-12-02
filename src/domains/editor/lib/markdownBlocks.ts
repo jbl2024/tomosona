@@ -22,6 +22,8 @@ export type EditorDocument = {
 /** Controls spacing between non-empty blocks during Markdown serialization. */
 export type EditorMarkdownSerializationOptions = {
   separateBlocks?: boolean
+  /** Opt-in cache for immutable blocks only; mutable callers must omit it. */
+  blockCache?: WeakMap<EditorBlock, string>
 }
 
 const HEADING_RE = /^(#{1,6})\s+(.*)$/
@@ -1471,7 +1473,8 @@ export function editorDataToMarkdown(
   let pendingEmptyParagraphs = 0
 
   for (const block of blocks) {
-    const text = normalizeMultiline(blockToMarkdown(block))
+    const text = options.blockCache?.get(block) ?? normalizeMultiline(blockToMarkdown(block))
+    options.blockCache?.set(block, text)
     if (!text) {
       if (block.type === 'paragraph') pendingEmptyParagraphs += 1
       continue
