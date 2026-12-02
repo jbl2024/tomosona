@@ -666,12 +666,34 @@ describe('EditorView interactions contract', () => {
 
     const input = root.querySelector('[data-editor-find-input="true"]') as HTMLInputElement
     expect(input).toBeTruthy()
+    // The toolbar must live outside the scrolling holder: WebKit reveals the
+    // focused input, which would scroll the note surface away from the reader.
+    expect(input.closest('.editor-holder')).toBeNull()
+    expect(input.closest('.editor-shell')).toBeTruthy()
 
     input.value = 'alpha'
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await flushUi()
 
     expect(root.querySelectorAll('.tomosona-editor-find-match')).toHaveLength(4)
+    expect(document.activeElement).toBe(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushUi()
+    expect(root.querySelector('.editor-find-toolbar-count')?.textContent).toContain('2/4')
+    expect(root.querySelector('[data-editor-find-input="true"]')).toBe(input)
+    expect(document.activeElement).toBe(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }))
+    await flushUi()
+    expect(root.querySelector('.editor-find-toolbar-count')?.textContent).toContain('1/4')
+    const repeatFind = new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true })
+    input.dispatchEvent(repeatFind)
+    await flushUi()
+    expect(repeatFind.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('alpha')
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(5)
+
 
     const buttons = Array.from(root.querySelectorAll('.editor-find-toolbar-btn'))
     const wholeWordButton = buttons.find((button) => button.textContent?.trim() === 'W') as HTMLButtonElement
@@ -689,6 +711,21 @@ describe('EditorView interactions contract', () => {
     nextButton.click()
     await flushUi()
     expect(root.querySelector('.editor-find-toolbar-count')?.textContent).toContain('1/1')
+    input.value = 'no matching text'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushUi()
+    expect(root.querySelector('.editor-find-toolbar-count')?.textContent).toContain('No results')
+    expect(root.querySelector('[data-editor-find-input="true"]')).toBe(input)
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushUi()
+    expect(root.querySelector('[data-editor-find-input="true"]')).toBeNull()
+    const title = root.querySelector('.editor-title-field') as HTMLElement
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }))
+    await flushUi()
+    expect(root.querySelector('[data-editor-find-input="true"]')).toBe(document.activeElement)
+
 
     app.unmount()
     document.body.innerHTML = ''

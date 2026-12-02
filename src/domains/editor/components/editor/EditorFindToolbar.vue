@@ -40,6 +40,7 @@ function onInputRef(value: Element | { $el?: Element } | null) {
 }
 
 function onInputKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
   if (event.key === 'Enter') {
     event.preventDefault()
     event.stopPropagation()

@@ -338,7 +338,7 @@ describe('useEditorChromeRuntime', () => {
     expect(runtime.dialogsAndLifecycle.assetPreviewDialog.value.visible).toBe(false)
   })
 
-  it('onHolderKeydown opens find on Cmd/Ctrl+F and otherwise delegates to editor input', async () => {
+  it('pane keyboard handling opens find on Cmd/Ctrl+F and otherwise delegates to editor input', async () => {
     const { runtime, holder, interactionMocks } = createRuntimeHarness()
     await runtime.dialogsAndLifecycle.onMountInit()
 
@@ -353,6 +353,24 @@ describe('useEditorChromeRuntime', () => {
     expect(interactionMocks.onEditorKeydown).toHaveBeenCalled()
 
     await runtime.dialogsAndLifecycle.onUnmountCleanup()
+  })
+
+  it('keeps global search shortcuts and unrelated panes out of local find', async () => {
+    const { runtime, holder } = createRuntimeHarness()
+    await runtime.dialogsAndLifecycle.onMountInit()
+    try {
+      const globalFind = new KeyboardEvent('keydown', { key: 'f', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })
+      holder.value?.dispatchEvent(globalFind)
+      expect(globalFind.defaultPrevented).toBe(false)
+      expect(runtime.toolbars.findToolbar.open.value).toBe(false)
+      const outside = document.createElement('input')
+      document.body.appendChild(outside)
+      outside.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }))
+      expect(runtime.toolbars.findToolbar.open.value).toBe(false)
+      outside.remove()
+    } finally {
+      await runtime.dialogsAndLifecycle.onUnmountCleanup()
+    }
   })
 
   it('routes Cmd/Ctrl+F from the source surface to its CodeMirror search', async () => {

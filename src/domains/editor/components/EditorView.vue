@@ -1507,7 +1507,10 @@ defineExpose({
           :progress-indeterminate="loadProgressIndeterminate"
           :stats="loadDocumentStats"
         />
+          </div>
 
+        <!-- Keep the find toolbar outside the scrolling holder: WebKit reveals
+             the focused input, which would scroll the note surface away. -->
         <EditorFindToolbar
           :open="findToolbar.open.value"
           :query="findToolbar.query.value"
@@ -1523,7 +1526,6 @@ defineExpose({
           @next="findToolbar.nextMatch()"
           @close="findToolbar.closeToolbar({ focusEditor: true })"
         />
-          </div>
         <EditorRuler
           v-if="!isSourceSurface"
           ref="rulerRef"

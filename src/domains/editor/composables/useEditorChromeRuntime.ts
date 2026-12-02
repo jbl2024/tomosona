@@ -654,6 +654,25 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
     },
 
     onDocumentKeydown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return
+      // The find toolbar is a sibling of the scrolling holder. Scope shortcuts
+      // to the whole pane so its input and the title never trigger native find.
+      const target = event.target instanceof Element ? event.target : null
+      const pane = host.holder.value?.closest('.editor-shell') ?? host.holder.value
+      if (target && pane?.contains(target)
+        && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
+        && event.key.toLowerCase() === 'f') {
+        interaction.editorEvents.markEditorInteraction()
+        event.preventDefault()
+        event.stopPropagation()
+        const source = target.closest('.tomosona-source-editor')
+        if (source) {
+          source.dispatchEvent(new CustomEvent('tomosona:source-find', { bubbles: true }))
+        } else {
+          findToolbar.openToolbar()
+        }
+        return
+      }
       if (event.key === 'Escape' && findToolbar.open.value) {
         event.preventDefault()
         event.stopPropagation()
@@ -706,17 +725,6 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
     onHolderKeydown(event: KeyboardEvent) {
       if (holderEvents.isTitleFieldEventTarget(event.target)) return
       interaction.editorEvents.markEditorInteraction()
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        event.stopPropagation()
-        const target = event.target instanceof Element ? event.target : null
-        if (target?.closest('.tomosona-source-editor')) {
-          target.dispatchEvent(new CustomEvent('tomosona:source-find', { bubbles: true }))
-          return
-        }
-        findToolbar.openToolbar()
-        return
-      }
       interaction.editorEvents.onEditorKeydown(event)
     },
 

@@ -1,3 +1,4 @@
+/** Owns persistent in-note search state, result navigation, and input focus. */
 import { nextTick, ref, type Ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import {
@@ -16,6 +17,7 @@ function normalizeSelectedText(value: string): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 120)
 }
 
+/** Keeps find open while navigating; only explicit dismissal clears the search. */
 export function useEditorFindToolbar(options: UseEditorFindToolbarOptions) {
   const open = ref(false)
   const query = ref('')
@@ -73,7 +75,7 @@ export function useEditorFindToolbar(options: UseEditorFindToolbarOptions) {
     caseSensitive?: boolean
     wholeWord?: boolean
     activeIndex?: number
-  }) {
+  }, revealMatch = true) {
     setEditorFindSearch(options.getEditor(), {
       query: payload?.query ?? query.value,
       caseSensitive: payload?.caseSensitive ?? caseSensitive.value,
@@ -81,17 +83,31 @@ export function useEditorFindToolbar(options: UseEditorFindToolbarOptions) {
       activeIndex: payload?.activeIndex ?? 0
     })
     syncFromEditor()
-    scrollActiveMatchIntoView()
+    if (revealMatch) scrollActiveMatchIntoView()
   }
 
-  function focusInput() {
+  function focusInput(readingPosition?: { holder: HTMLElement; top: number; left: number }) {
+    const editor = options.getEditor()
     void nextTick(() => {
-      inputEl.value?.focus()
-      inputEl.value?.select()
+      const input = inputEl.value
+      if (!open.value || !input || options.getEditor() !== editor) return
+      input.focus({ preventScroll: true })
+      // select() can implicitly focus/reveal an input in WebKit. Set the range
+      // after explicit focus, then undo any synchronous browser scroll effect.
+      input.setSelectionRange(0, input.value.length)
+      if (readingPosition && options.holder.value === readingPosition.holder) {
+        readingPosition.holder.scrollTop = readingPosition.top
+        readingPosition.holder.scrollLeft = readingPosition.left
+      }
     })
   }
 
+  /** Opens or refocuses find without moving the reading position. */
   function openToolbar() {
+    const holder = options.holder.value
+    const readingPosition = holder
+      ? { holder, top: holder.scrollTop, left: holder.scrollLeft }
+      : undefined
     open.value = true
     syncFromEditor()
 
@@ -102,14 +118,12 @@ export function useEditorFindToolbar(options: UseEditorFindToolbarOptions) {
         const selectedText = normalizeSelectedText(editor.state.doc.textBetween(selection.from, selection.to, ' ', ' '))
         if (selectedText) {
           query.value = selectedText
-          applySearch({ query: selectedText, activeIndex: 0 })
+          applySearch({ query: selectedText, activeIndex: 0 }, false)
         }
       }
-    } else {
-      scrollActiveMatchIntoView()
     }
 
-    focusInput()
+    focusInput(readingPosition)
   }
 
   function closeToolbar(optionsOverride?: { focusEditor?: boolean }) {
