@@ -1,5 +1,18 @@
 # Changelog
 
+## [20261203.1] - 2026-12-03
+
+### Added
+- feat(panes): add Close pane action to the pane tab list submenu (6bf5b286)
+
+### Changed
+- docs(agents): use make test-front for frontend verification (54b9c7e6)
+
+### Fixed
+- fix(editor): gate content-visibility block skipping to Chromium engines (6e259355)
+- fix(panes): preserve caret, scroll and focus when moving an editor tab across panes (6808dcff)
+- fix(panes): preserve caret and scroll when moving an editor tab across panes (9412df95)
+
 ## [20261202.3] - 2026-12-02
 
 ### Changed
