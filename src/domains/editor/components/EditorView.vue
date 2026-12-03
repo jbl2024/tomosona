@@ -4,6 +4,7 @@ import { Editor, EditorContent } from '@tiptap/vue-3'
 import { Bars3Icon } from '@heroicons/vue/24/outline'
 import EditorPathBreadcrumb from './editor/EditorPathBreadcrumb.vue'
 import PagePasswordDialog from '../../../shared/components/ui/PagePasswordDialog.vue'
+import { isChromiumEngine } from '../../../shared/lib/engineCapabilities'
 import { usePagePasswordPrompt } from '../../../shared/composables/usePagePasswordPrompt'
 import { isPageLockedError } from '../../../shared/api/pageProtectionApi'
 import { createExtractedNote, importAssetFiles, openExternalUrl } from '../../../shared/api/workspaceApi'
@@ -1296,7 +1297,7 @@ defineExpose({
         <div
         ref="holder"
         class="editor-holder relative h-full min-h-0 overflow-y-auto px-8 py-6"
-        :class="{ 'editor-holder--source': isSourceSurface }"
+        :class="{ 'editor-holder--source': isSourceSurface, 'editor-holder--cv-skip': isChromiumEngine() }"
         :style="editorZoomStyle"
         @mousemove="onEditorMouseMove"
         @mouseleave="onEditorMouseLeave"

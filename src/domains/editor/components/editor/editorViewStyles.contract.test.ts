@@ -30,9 +30,14 @@ describe('editor content styles contract', () => {
     expect(editorStyles).not.toContain(':deep(')
   })
 
-  it('skips layout and paint for offscreen top-level blocks', () => {
+  it('skips layout and paint for offscreen top-level blocks on Chromium engines only', () => {
+    // WebKit breaks with content-visibility: auto here: lines vanish after
+    // Enter and the native caret disappears on empty lines, so the rule must
+    // stay gated behind the editor-holder--cv-skip class (isChromiumEngine).
+    expect(editorStyles).toContain('.editor-holder.editor-holder--cv-skip .ProseMirror > * {')
     expect(editorStyles).toContain('content-visibility: auto;')
     expect(editorStyles).toContain('contain-intrinsic-size: auto 3rem;')
+    expect(editorStyles).not.toContain('.editor-holder .ProseMirror > * {\n  content-visibility')
   })
 
   it('keeps required core selectors', () => {

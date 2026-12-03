@@ -21,8 +21,13 @@
  * so typing and scrolling stay proportional to the viewport, not the document.
  * The `auto` in contain-intrinsic-size keeps the browser reusing each block's
  * last rendered height so the scrollbar does not jump when blocks are skipped.
+ *
+ * Chromium engines only (see isChromiumEngine): WebKit fails to repaint these
+ * blocks after nearby mutations (the line above the caret disappears after
+ * Enter) and stops painting the native caret inside empty ones, which hid the
+ * bar cursor on empty lines.
  */
-.editor-holder .ProseMirror > * {
+.editor-holder.editor-holder--cv-skip .ProseMirror > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 3rem;
 }
