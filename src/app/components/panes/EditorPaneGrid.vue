@@ -123,6 +123,7 @@ const emit = defineEmits<{
   'pane-tab-close-right': [payload: { paneId: string; tabId: string }]
   'pane-tab-close-all': [payload: { paneId: string }]
   'pane-tab-close-unpinned': [payload: { paneId: string }]
+  'pane-close': [payload: { paneId: string }]
   'pane-tab-pin': [payload: { paneId: string; tabId: string; pinned: boolean }]
   'pane-tab-lock': [payload: { paneId: string; tabId: string }]
   'pane-tab-move-to-other-pane': [payload: { paneId: string; tabId: string }]
@@ -468,6 +469,7 @@ onBeforeUnmount(() => {
           @tab-close-right="emit('pane-tab-close-right', $event)"
           @tab-close-all="emit('pane-tab-close-all', $event)"
           @tab-close-unpinned="emit('pane-tab-close-unpinned', $event)"
+          @close-pane="emit('pane-close', $event)"
           @tab-pin="emit('pane-tab-pin', $event)"
           @tab-lock="emit('pane-tab-lock', $event)"
           @tab-move-to-other-pane="emit('pane-tab-move-to-other-pane', $event)"

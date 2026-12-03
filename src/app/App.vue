@@ -1609,6 +1609,18 @@ const {
   resetPaneLayoutFromPalette
 } = commands
 
+/**
+ * Closes one pane from its own tab strip.
+ *
+ * The strip carries a pane id while the save-then-close flow targets the active
+ * pane: focus the pane first, then reuse the palette flow so dirty documents
+ * are saved before the pane is dropped.
+ */
+async function onPaneCloseFromTabStrip(payload: { paneId: string }) {
+  multiPane.setActivePane(payload.paneId)
+  await closeActivePaneFromPalette()
+}
+
 entryActions.bindLaunchpadActionPort({
   openQuickOpen: (initialQuery = '') => openQuickOpen(initialQuery),
   openCommandPalette: () => openCommandPalette(),
@@ -2125,6 +2137,7 @@ useAppShellKeyboard({
           @pane-tab-close-right="onPaneTabCloseRight($event)"
           @pane-tab-close-all="onPaneTabCloseAll($event)"
           @pane-tab-close-unpinned="onPaneTabCloseUnpinned($event)"
+          @pane-close="void onPaneCloseFromTabStrip($event)"
           @pane-tab-pin="onPaneTabPin($event)"
           @pane-tab-reorder="onPaneTabReorder($event)"
           @pane-tab-drop="onPaneTabDrop($event)"

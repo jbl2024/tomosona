@@ -62,6 +62,7 @@ function mountTabs(pane: PaneState, options: MountOptions = {}) {
           onTabCloseRight: (payload: { paneId: string; tabId: string }) => events.push(`close-right:${payload.tabId}`),
           onTabCloseAll: (payload: { paneId: string }) => events.push(`close-all:${payload.paneId}`),
           onTabCloseUnpinned: (payload: { paneId: string }) => events.push(`close-unpinned:${payload.paneId}`),
+          onClosePane: (payload: { paneId: string }) => events.push(`close-pane:${payload.paneId}`),
           onTabPin: (payload: { paneId: string; tabId: string; pinned: boolean }) =>
             events.push(`pin:${payload.tabId}:${payload.pinned}`),
           onTabLock: (payload: { paneId: string; tabId: string }) => events.push(`lock:${payload.tabId}`),
@@ -996,5 +997,39 @@ describe('EditorPaneTabs', () => {
     expect(mounted.events).toContain('close-all:pane-1')
 
     mounted.app.unmount()
+  })
+
+  it('offers closing the pane from the tab list only with a second pane', async () => {
+    const pane = {
+      id: 'pane-1',
+      activeTabId: 'doc-1',
+      openTabs: [documentTab('doc-1', '/vault/a.md')],
+      activePath: '/vault/a.md',
+      recentTabIds: []
+    }
+    const mounted = mountTabs(pane, { paneCount: 1 })
+
+    mounted.root.querySelector<HTMLButtonElement>('.pane-tab-action')?.click()
+    await nextTick()
+
+    const closePane = () =>
+      Array.from(mounted.root.querySelectorAll<HTMLButtonElement>('.pane-tab-list-action'))
+        .find((action) => action.textContent?.trim() === 'Close pane')
+    expect(closePane()?.disabled).toBe(true)
+
+    mounted.app.unmount()
+
+    const mountedWithTwoPanes = mountTabs(pane, { paneCount: 2 })
+    mountedWithTwoPanes.root.querySelector<HTMLButtonElement>('.pane-tab-action')?.click()
+    await nextTick()
+
+    const enabled = Array.from(mountedWithTwoPanes.root.querySelectorAll<HTMLButtonElement>('.pane-tab-list-action'))
+      .find((action) => action.textContent?.trim() === 'Close pane')
+    expect(enabled?.disabled).toBe(false)
+    enabled?.click()
+
+    expect(mountedWithTwoPanes.events).toContain('close-pane:pane-1')
+
+    mountedWithTwoPanes.app.unmount()
   })
 })

@@ -18,6 +18,8 @@ import { hasHomonym, tabFolder, tabLabel } from './tabLabels'
 
 const props = defineProps<{
   pane: PaneState
+  /** Total panes in the layout; closing a pane needs at least two. */
+  paneCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   'close-right': [payload: { tabId: string }]
   'close-unpinned': []
   'close-all': []
+  'close-pane': []
   dismiss: []
 }>()
 
@@ -60,6 +63,7 @@ const canCloseRight = computed(() => {
 })
 const canCloseOthers = computed(() => entries.value.length > 1)
 const canCloseUnpinned = computed(() => entries.value.some((entry) => !entry.pinned))
+const canClosePane = computed(() => (props.paneCount ?? 1) > 1)
 
 watch(filtered, () => { activeIndex.value = 0 })
 
@@ -161,6 +165,9 @@ focusSearch()
       </button>
       <button type="button" class="pane-tab-list-action" :disabled="!entries.length" @click="emit('close-all')">
         Close all tabs
+      </button>
+      <button type="button" class="pane-tab-list-action" :disabled="!canClosePane" @click="emit('close-pane')">
+        Close pane
       </button>
     </div>
   </div>

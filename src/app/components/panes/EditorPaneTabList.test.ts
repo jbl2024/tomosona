@@ -7,7 +7,7 @@ function documentTab(id: string, path: string, pinned = false) {
   return { id, type: 'document' as const, path, pinned }
 }
 
-function mountList(pane: PaneState) {
+function mountList(pane: PaneState, options: { paneCount?: number } = {}) {
   const root = document.createElement('div')
   document.body.appendChild(root)
 
@@ -18,11 +18,13 @@ function mountList(pane: PaneState) {
       return () =>
         h(EditorPaneTabList, {
           pane,
+          paneCount: options.paneCount,
           onTabClick: (payload: { tabId: string }) => events.push(`click:${payload.tabId}`),
           onTabClose: (payload: { tabId: string }) => events.push(`close:${payload.tabId}`),
           onCloseOthers: (payload: { tabId: string }) => events.push(`close-others:${payload.tabId}`),
           onCloseRight: (payload: { tabId: string }) => events.push(`close-right:${payload.tabId}`),
           onCloseUnpinned: () => events.push('close-unpinned'),
+          onClosePane: () => events.push('close-pane'),
           onDismiss: () => events.push('dismiss')
         })
     }
@@ -197,6 +199,38 @@ describe('EditorPaneTabList', () => {
     expect(byLabel('Close other tabs')?.disabled).toBe(true)
     expect(byLabel('Close tabs to the right')?.disabled).toBe(true)
     expect(byLabel('Close all unpinned tabs')?.disabled).toBe(true)
+
+    mounted.app.unmount()
+  })
+
+  it('closes the pane from the bulk action when other panes exist', async () => {
+    const mounted = mountList({
+      id: 'pane-1', activeTabId: 'doc-1', activePath: '/vault/a.md',
+      recentTabIds: [], openTabs: [documentTab('doc-1', '/vault/a.md')]
+    }, { paneCount: 2 })
+    await nextTick()
+
+    const button = Array.from(mounted.root.querySelectorAll<HTMLButtonElement>('.pane-tab-list-action'))
+      .find((item) => item.textContent?.includes('Close pane'))
+    expect(button?.disabled).toBe(false)
+    button?.click()
+    await nextTick()
+
+    expect(mounted.events).toEqual(['close-pane'])
+
+    mounted.app.unmount()
+  })
+
+  it('disables closing the pane when it is the only one', async () => {
+    const mounted = mountList({
+      id: 'pane-1', activeTabId: 'doc-1', activePath: '/vault/a.md',
+      recentTabIds: [], openTabs: [documentTab('doc-1', '/vault/a.md')]
+    })
+    await nextTick()
+
+    const button = Array.from(mounted.root.querySelectorAll<HTMLButtonElement>('.pane-tab-list-action'))
+      .find((item) => item.textContent?.includes('Close pane'))
+    expect(button?.disabled).toBe(true)
 
     mounted.app.unmount()
   })

@@ -57,6 +57,7 @@ const emit = defineEmits<{
   'tab-close-right': [payload: { paneId: string; tabId: string }]
   'tab-close-all': [payload: { paneId: string }]
   'tab-close-unpinned': [payload: { paneId: string }]
+  'close-pane': [payload: { paneId: string }]
   'tab-pin': [payload: { paneId: string; tabId: string; pinned: boolean }]
   'tab-lock': [payload: { paneId: string; tabId: string }]
   'tab-move-to-other-pane': [payload: { paneId: string; tabId: string }]
@@ -399,6 +400,11 @@ function onTabListCloseAll() {
   emit('tab-close-all', { paneId: props.pane.id })
 }
 
+function onTabListClosePane() {
+  closeTabList()
+  emit('close-pane', { paneId: props.pane.id })
+}
+
 /**
  * Closes a tab unless it is pinned.
  *
@@ -603,11 +609,13 @@ onBeforeUnmount(() => {
     <UiMenu v-if="tabListOpen" class-name="pane-tab-list-menu">
       <EditorPaneTabList
         :pane="pane"
+        :pane-count="paneCount"
         @tab-click="onTabListTabClick"
         @close-others="onTabListCloseOthers"
         @close-right="onTabListCloseRight"
         @close-unpinned="onTabListCloseUnpinned"
         @close-all="onTabListCloseAll"
+        @close-pane="onTabListClosePane"
         @dismiss="closeTabList"
       />
     </UiMenu>
