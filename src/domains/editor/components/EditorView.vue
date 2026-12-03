@@ -55,6 +55,8 @@ import { INLINE_TEXT_COMMAND_HANDLER, type InlineTextCommandInput } from '../lib
 import { useEditorSourceMode } from '../composables/useEditorSourceMode'
 import { useSourceEditorRuntime } from '../composables/useSourceEditorRuntime'
 import { extractSelectionClipboardPayload } from '../lib/editorClipboard'
+import { stashDocumentViewHandoff } from '../lib/documentViewHandoff'
+import { toPersistedTextSelection } from '../lib/tiptap/selectionSnapshot'
 import {
   EMPTY_EDITOR_SIGNAL_SUMMARY,
   type EditorSignalDirection,
@@ -827,6 +829,41 @@ function getDocumentSession(path: string) {
 }
 
 /**
+ * Stashes the reading state of an open document so the pane receiving the tab
+ * can restore it. Rich notes hand off caret and scroll; source surfaces keep
+ * their scroll offsets in the session already, so only those are handed off.
+ */
+function captureDocumentViewState(path: string): boolean {
+  const trimmed = path?.trim() ?? ''
+  if (!trimmed) return false
+
+  if (sourceMode.isSourceMode(trimmed)) {
+    const session = sourceRuntime?.getSession(trimmed)
+    if (!session) return false
+    stashDocumentViewHandoff(trimmed, {
+      caret: null,
+      scrollTop: session.scrollTop,
+      scrollLeft: session.scrollLeft
+    })
+    return true
+  }
+
+  const session = documentRuntime?.getSession(trimmed)
+  if (!session) return false
+  const selection = toPersistedTextSelection(session.editor.state.selection)
+  // The active document scrolls in the holder; background sessions keep their
+  // offset in the session, maintained on every switch-out.
+  const scrollTop = trimmed === currentPath.value
+    ? (holder.value?.scrollTop ?? session.scrollTop)
+    : session.scrollTop
+  stashDocumentViewHandoff(trimmed, {
+    caret: { kind: 'pm-selection', from: selection.from, to: selection.to },
+    scrollTop: Math.max(0, Math.round(scrollTop))
+  })
+  return true
+}
+
+/**
  * Focus requests that arrive while a note is still loading are replayed once the
  * session finishes loading. Opening or creating a note asks for the caret before
  * the file content is committed, so dropping the request would leave the caret
@@ -1190,6 +1227,11 @@ defineExpose({
     element.scrollTop = Math.max(0, value)
     return true
   },
+  /**
+   * Stashes the reading state (caret and scroll) of an open document for the
+   * pane that receives its tab; false when the document has no session here.
+   */
+  captureDocumentViewState,
   /**
    * Hands the local find query to the shell for the Cmd+Shift+F switch to
    * global search. Closes local find; null when local find is already closed.

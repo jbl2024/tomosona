@@ -47,6 +47,15 @@ export type MultiPaneLayout = {
 
 export type MoveDirection = 'next' | 'previous'
 
+export type MultiPaneWorkspaceStateOptions = {
+  /**
+   * Captures the editor reading state (caret and scroll) of a document right
+   * before its tab leaves a pane, so the receiving pane can restore it.
+   * Called synchronously, before the layout mutation.
+   */
+  captureDocumentViewState?: (sourcePaneId: PaneId, path: string) => void
+}
+
 const MAX_PANES = 4
 
 /** Upper bound on the session-only reopen stack. */
@@ -327,7 +336,10 @@ export function serializeLayout(layout: MultiPaneLayout): MultiPaneLayout {
   }
 }
 
-export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInitialLayout()) {
+export function useMultiPaneWorkspaceState(
+  initial: MultiPaneLayout = createInitialLayout(),
+  options: MultiPaneWorkspaceStateOptions = {}
+) {
   const layout = ref<MultiPaneLayout>(serializeLayout(initial))
   /**
    * Session-only reopen stack, oldest first.
@@ -535,6 +547,9 @@ export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInit
     if (!sourcePane || !targetPane) return
     const sourceTab = sourcePane.openTabs.find((tab) => tab.id === tabId)
     if (!sourceTab) return
+    if (sourceTab.type === 'document') {
+      options.captureDocumentViewState?.(sourcePaneId, sourceTab.path)
+    }
 
     const nextSourceTabs = sourcePane.openTabs.filter((tab) => tab.id !== tabId)
     const nextSourceActive = sourcePane.activeTabId === tabId
@@ -880,6 +895,9 @@ export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInit
 
     const sourceTab = source.openTabs.find((tab) => tab.id === source.activeTabId)
     if (!sourceTab) return false
+    if (sourceTab.type === 'document') {
+      options.captureDocumentViewState?.(sourceId, sourceTab.path)
+    }
 
     if (!targetId) {
       const sourceIndex = order.indexOf(sourceId)
@@ -1058,6 +1076,7 @@ export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInit
     const mergedTabs: PaneTab[] = []
     const seenDocs = new Set<string>()
     const seenSurfaces = new Set<string>()
+    const single = createInitialLayout()
 
     for (const paneId of paneOrder.value) {
       const pane = layout.value.panesById[paneId]
@@ -1066,6 +1085,11 @@ export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInit
         if (tab.type === 'document') {
           if (seenDocs.has(tab.path)) continue
           seenDocs.add(tab.path)
+          // Only tabs that actually change panes need a reading-state handoff;
+          // tabs already in the merged pane keep their session untouched.
+          if (paneId !== single.activePaneId) {
+            options.captureDocumentViewState?.(paneId, tab.path)
+          }
           mergedTabs.push({ ...tab, id: documentTabId(tab.path) })
           continue
         }
@@ -1081,7 +1105,6 @@ export function useMultiPaneWorkspaceState(initial: MultiPaneLayout = createInit
       }
     }
 
-    const single = createInitialLayout()
     const mergedActiveTabId = activeTab && mergedTabs.some((tab) => tab.id === activeTab.id)
       ? activeTab.id
       : (mergedTabs[0]?.id ?? '')

@@ -1,5 +1,6 @@
 import { createApp, defineComponent, h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stashDocumentViewHandoff, takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import { useSourceEditorRuntime } from './useSourceEditorRuntime'
 
 async function flushUi() {
@@ -152,6 +153,48 @@ describe('useSourceEditorRuntime', () => {
       '# Title\r\n\r\nBody\r\n',
       expect.objectContaining({ explicit: true })
     )
+    app.unmount()
+  })
+
+  it('seeds a new session from a cross-pane handoff', async () => {
+    stashDocumentViewHandoff('notes/a.txt', { caret: null, scrollTop: 150, scrollLeft: 12 })
+    const harness = createHarness()
+    harness.app.mount(document.createElement('div'))
+    await flushUi()
+
+    expect(harness.runtime.getSession('notes/a.txt')).toMatchObject({
+      scrollTop: 150,
+      scrollLeft: 12
+    })
+    expect(takeDocumentViewHandoff('notes/a.txt')).toBeNull()
+    harness.app.unmount()
+  })
+
+  it('leaves rich-document handoffs to the document runtime', async () => {
+    stashDocumentViewHandoff('notes/a.md', { caret: { kind: 'pm-selection', from: 2, to: 4 }, scrollTop: 80 })
+    let runtime!: ReturnType<typeof useSourceEditorRuntime>
+    const app = createApp(defineComponent({
+      setup() {
+        const path = ref('')
+        const openPaths = ref(['notes/a.md'])
+        runtime = useSourceEditorRuntime({
+          path,
+          openPaths,
+          openFile: async () => 'Body',
+          emitStatus: vi.fn(),
+          emitOutline: vi.fn(),
+          isSourceMode: () => false,
+          isEditingTitle: () => false
+        })
+        return () => h('div')
+      }
+    }))
+
+    app.mount(document.createElement('div'))
+    await flushUi()
+
+    expect(runtime.getSession('notes/a.md')?.scrollTop).toBe(0)
+    expect(takeDocumentViewHandoff('notes/a.md')?.scrollTop).toBe(80)
     app.unmount()
   })
 })

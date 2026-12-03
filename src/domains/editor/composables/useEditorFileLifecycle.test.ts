@@ -4,6 +4,7 @@ import { Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { TextSelection } from '@tiptap/pm/state'
 import { CalloutNode } from '../lib/tiptap/extensions/CalloutNode'
+import { stashDocumentViewHandoff, takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import type { EditorBlock } from '../lib/markdownBlocks'
 import type { DocumentSession } from './useDocumentEditorSessions'
 import {
@@ -782,5 +783,68 @@ describe('useEditorFileLifecycle', () => {
     await lifecycle.saveCurrentFile(true)
     const secondSave = (saveFile as ReturnType<typeof vi.fn>).mock.calls[1][1] as string
     expect(secondSave).toBe(firstSave)
+  })
+
+  describe('cross-pane handoff', () => {
+    it('restores the caret and scroll handed off by a pane move', async () => {
+      const editor = new Editor({ extensions: [StarterKit, CalloutNode] })
+      const { options, sessions } = createOptions()
+      sessions['a.md'].editor = editor
+      stashDocumentViewHandoff('a.md', {
+        caret: { kind: 'pm-selection', from: 2, to: 4 },
+        scrollTop: 240
+      })
+
+      try {
+        await useEditorFileLifecycle(options).loadCurrentFile('a.md', { requestId: 1 })
+
+        // 'Body' occupies text positions 1..5, so 2..4 stays inside the word.
+        expect(editor.state.selection.from).toBe(2)
+        expect(editor.state.selection.to).toBe(4)
+        expect(options.sessionPort.holder.value?.scrollTop).toBe(240)
+        expect(takeDocumentViewHandoff('a.md')).toBeNull()
+      } finally {
+        editor.destroy()
+      }
+    })
+
+    it('clamps a stale caret into the loaded document', async () => {
+      const editor = new Editor({ extensions: [StarterKit, CalloutNode] })
+      const { options, sessions } = createOptions()
+      sessions['a.md'].editor = editor
+      // The loaded doc is one 'Body' paragraph (size 7); the captured caret
+      // belongs to a longer version of the file.
+      stashDocumentViewHandoff('a.md', {
+        caret: { kind: 'pm-selection', from: 999, to: 1200 },
+        scrollTop: 10
+      })
+
+      try {
+        await useEditorFileLifecycle(options).loadCurrentFile('a.md', { requestId: 1 })
+
+        // Position 7 sits after the paragraph close, so ProseMirror resolves the
+        // clamped caret to the last valid text position: the end of 'Body'.
+        expect(editor.state.selection.from).toBe(5)
+        expect(editor.state.selection.to).toBe(5)
+      } finally {
+        editor.destroy()
+      }
+    })
+
+    it('drops the handoff when the session is already loaded', async () => {
+      const { options, sessions } = createOptions()
+      sessions['a.md'].isLoaded = true
+      stashDocumentViewHandoff('a.md', {
+        caret: { kind: 'pm-selection', from: 2, to: 4 },
+        scrollTop: 240
+      })
+
+      await useEditorFileLifecycle(options).loadCurrentFile('a.md', { requestId: 1 })
+
+      expect(sessions['a.md'].editor.commands.command).not.toHaveBeenCalled()
+      expect(sessions['a.md'].editor.commands.setTextSelection).not.toHaveBeenCalled()
+      expect(sessions['a.md'].scrollTop).toBe(0)
+      expect(takeDocumentViewHandoff('a.md')).toBeNull()
+    })
   })
 })

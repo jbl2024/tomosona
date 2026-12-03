@@ -96,6 +96,11 @@ type EditorSurfaceExposed = {
   getZoom: () => number
   getScrollTop: () => number
   setScrollTop: (value: number) => boolean
+  /**
+   * Stashes the reading state of an open document for the pane receiving its
+   * tab; false when the document has no session in this pane.
+   */
+  captureDocumentViewState: (path: string) => boolean
   /** Local find query handed to the shell; null when local find is closed. */
   takeFindQuery: () => string | null
 }
@@ -162,6 +167,7 @@ defineExpose<EditorSurfaceExposed>({
   getZoom: () => withEditor((editor) => editor.getZoom(), 1),
   getScrollTop: () => withEditor((editor) => editor.getScrollTop(), 0),
   setScrollTop: (value: number) => withEditor((editor) => editor.setScrollTop(value), false),
+  captureDocumentViewState: (path: string) => withEditor((editor) => editor.captureDocumentViewState(path), false),
   takeFindQuery: () => withEditor((editor) => editor.takeFindQuery(), null),
 })
 </script>

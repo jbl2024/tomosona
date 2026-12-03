@@ -2,6 +2,7 @@ import { computed, nextTick, watch, type Ref } from 'vue'
 import type { ReadNoteSnapshotResult, SaveNoteResult, WorkspaceFsChange } from '../../../shared/api/apiTypes'
 import { isMarkdownPath } from '../../../app/lib/appShellPaths'
 import { editorSurfaceModeForPath } from '../../../app/lib/appShellDocuments'
+import { takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import { useEditorSessionLifecycle } from './useEditorSessionLifecycle'
 import { useTextEditorSessions, type TextEditorSession } from './useTextEditorSessions'
 import { useTextEditorSessionStatus } from './useTextEditorSessionStatus'
@@ -68,7 +69,20 @@ export function useSourceEditorRuntime(options: UseSourceEditorRuntimeOptions) {
   })
 
   function ensureSession(path: string) {
-    return sessions.ensureSession(path)
+    const existing = sessions.getSession(path)
+    if (existing) return existing
+    const session = sessions.ensureSession(path)
+    // A tab that just moved from another pane hands off its scroll offsets
+    // here. Only source-mode paths consume the entry, so rich-document
+    // handoffs stay available to the document runtime's own load.
+    if (options.isSourceMode(path)) {
+      const handoff = takeDocumentViewHandoff(path)
+      if (handoff) {
+        session.scrollTop = Math.max(0, handoff.scrollTop)
+        session.scrollLeft = Math.max(0, handoff.scrollLeft ?? 0)
+      }
+    }
+    return session
   }
 
   function getSession(path: string) {
@@ -89,7 +103,7 @@ export function useSourceEditorRuntime(options: UseSourceEditorRuntimeOptions) {
         }
       }
       for (const path of keep) {
-        sessions.ensureSession(path)
+        ensureSession(path)
       }
     },
     { immediate: true, deep: true }
@@ -273,7 +287,7 @@ export function useSourceEditorRuntime(options: UseSourceEditorRuntimeOptions) {
         options.emitOutline([])
         return
       }
-      sessions.ensureSession(path)
+      ensureSession(path)
       sessions.setActivePath(MAIN_PANE_ID, path)
       await loadCurrentFile(path, { forceReload: false })
     },

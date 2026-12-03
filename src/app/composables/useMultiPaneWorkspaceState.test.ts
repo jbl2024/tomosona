@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createInitialLayout,
   hydrateLayout,
@@ -592,5 +592,56 @@ describe('useMultiPaneWorkspaceState', () => {
 
     expect(store.layout.value.panesById[pane2]).toEqual(otherBefore)
     expect(store.layout.value.panesById['pane-1'].activeTabId).toBe('doc:/vault/b.md')
+  })
+
+  describe('document view state capture port', () => {
+    it('captures the moved document before the tab leaves its pane', () => {
+      const captureDocumentViewState = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { captureDocumentViewState })
+      store.openDocumentInPane('/vault/a.md')
+      const pane2 = store.splitPane('pane-1', 'row')!
+
+      store.moveTabToPane('pane-1', 'doc:/vault/a.md', pane2)
+
+      expect(captureDocumentViewState).toHaveBeenCalledWith('pane-1', '/vault/a.md')
+    })
+
+    it('does not capture inspector tabs or same-pane no-op moves', () => {
+      const captureDocumentViewState = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { captureDocumentViewState })
+      store.openInspectorInPane('/vault/photo.png')
+      const pane2 = store.splitPane('pane-1', 'row')!
+
+      store.moveTabToPane('pane-1', 'file-inspector:/vault/photo.png', pane2)
+      store.moveTabToPane('pane-1', 'doc:/vault/none.md', pane2)
+
+      expect(captureDocumentViewState).not.toHaveBeenCalled()
+    })
+
+    it('captures when the active tab moves to the adjacent pane', () => {
+      const captureDocumentViewState = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { captureDocumentViewState })
+      store.openDocumentInPane('/vault/a.md')
+      const pane2 = store.splitPane('pane-1', 'row')!
+      store.openDocumentInPane('/vault/b.md', pane2)
+
+      // 'next' from pane-2 wraps around to pane-1, so pane-2 releases the tab.
+      store.moveActiveTabToAdjacentPane('next')
+
+      expect(captureDocumentViewState).toHaveBeenCalledWith(pane2, '/vault/b.md')
+    })
+
+    it('captures only foreign tabs when joining panes', () => {
+      const captureDocumentViewState = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { captureDocumentViewState })
+      store.openDocumentInPane('/vault/a.md')
+      const pane2 = store.splitPane('pane-1', 'row')!
+      store.openDocumentInPane('/vault/b.md', pane2)
+
+      store.joinAllPanes()
+
+      expect(captureDocumentViewState).toHaveBeenCalledTimes(1)
+      expect(captureDocumentViewState).toHaveBeenCalledWith(pane2, '/vault/b.md')
+    })
   })
 })

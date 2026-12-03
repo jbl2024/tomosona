@@ -118,6 +118,12 @@ This module provides a VS Code-style multi-pane shell for mixed editor surfaces:
   the same note open in two panes keeps two independent positions.
 - Shell history back/forward captures the outgoing position and restores the
   target's, so going back lands on the paragraph the reader left, not the top.
+- Moving a tab to another pane hands off its reading state instead of losing
+  it: `moveTabToPane` (and its siblings) call the shell's capture port before
+  mutating the layout, the releasing editor stashes caret and scroll in
+  `documentViewHandoff`, and the receiving editor consumes the entry when it
+  loads the document. The handoff is single-use, so a stale capture can never
+  be replayed on a later load.
 
 ## Command Flow
 1. UI emits user intent (`split`, `focus`, `move tab`, `close pane`, `reset`).

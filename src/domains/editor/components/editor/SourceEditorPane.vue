@@ -158,6 +158,11 @@ watch(
   () => props.modelValue,
   (value) => {
     syncFromProp(value)
+    // A programmatically replaced document can change the scroll height, so
+    // the session's remembered offset is re-applied after the sync. Without
+    // this, a session seeded by a pane move restores its scroll against the
+    // still-empty pre-load document and the offset is lost.
+    restoreScrollPosition()
   }
 )
 

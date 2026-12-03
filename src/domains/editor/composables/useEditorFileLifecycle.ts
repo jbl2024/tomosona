@@ -4,6 +4,7 @@ import { Selection } from '@tiptap/pm/state'
 import type { EditorBlock } from '../lib/markdownBlocks'
 import { editorDataToMarkdown, markdownToEditorData } from '../lib/markdownBlocks'
 import { composeMarkdownDocument, serializeFrontmatter, type FrontmatterEnvelope } from '../lib/frontmatter'
+import { takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import { composeTitleHeading, matchTitleHeading, stripTitleHeading } from '../lib/noteTitleHeading'
 import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
 import type { DocumentSession } from './useDocumentEditorSessions'
@@ -48,6 +49,20 @@ function heavyRenderComplexityScore(source: string): number {
   const rowCount = source.match(MARKDOWN_TABLE_ROW_RE)?.length ?? 0
   const tableLoadScore = separatorCount > 0 ? Math.ceil(rowCount / 8) : 0
   return (mermaidCount * 3) + tableLoadScore
+}
+
+/**
+ * Applies a caret captured before the document moved from another pane.
+ *
+ * Positions are clamped into the loaded doc, so a file that changed between
+ * capture and restore can never produce an out-of-range selection.
+ */
+function applyHandoffCaret(editor: Editor, caret: NonNullable<DocumentSession['caret']>) {
+  const size = editor.state.doc.content.size
+  if (size <= 0) return
+  const from = Math.min(Math.max(caret.from, 1), size)
+  const to = Math.min(Math.max(caret.to, from), size)
+  editor.commands.setTextSelection({ from, to })
 }
 
 /**
@@ -320,6 +335,16 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
     }
     const shouldReloadContent = !session.isLoaded || Boolean(loadOptions?.forceReload)
 
+    // A tab that just moved from another pane hands off its reading state here.
+    // The entry is always taken so a stash that no longer matches a fresh load
+    // (the receiving pane already held the document) is dropped, not replayed
+    // on a later, unrelated load.
+    const handoff = takeDocumentViewHandoff(path)
+    if (handoff && shouldReloadContent && !session.isLoaded) {
+      session.scrollTop = Math.max(0, Math.round(handoff.scrollTop))
+      session.caret = handoff.caret
+    }
+
     if (shouldReloadContent) {
       sessionPort.setSaveError(path, '')
       uiPort.clearAutosaveTimer()
@@ -378,13 +403,18 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         try {
           session.editor.commands.setContent(toLoadedTiptapDoc(parsed.blocks as EditorBlock[]), { emitUpdate: false })
           if (!session.isLoaded) {
-            // Replacing the empty document maps its caret to the end, selecting a
-            // trailing atom (for example a callout). Start at the first text cursor.
-            session.editor.commands.command(({ tr }) => {
-              const selection = Selection.findFrom(tr.doc.resolve(0), 1, true)
-              if (selection) tr.setSelection(selection)
-              return true
-            })
+            const handoffCaret = session.caret
+            if (handoffCaret) {
+              applyHandoffCaret(session.editor, handoffCaret)
+            } else {
+              // Replacing the empty document maps its caret to the end, selecting a
+              // trailing atom (for example a callout). Start at the first text cursor.
+              session.editor.commands.command(({ tr }) => {
+                const selection = Selection.findFrom(tr.doc.resolve(0), 1, true)
+                if (selection) tr.setSelection(selection)
+                return true
+              })
+            }
           }
         } finally {
           sessionPort.setSuppressOnChange(false)

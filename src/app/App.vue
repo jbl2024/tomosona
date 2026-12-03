@@ -288,7 +288,13 @@ function closeIntegratedTerminal() {
   terminalVisible.value = false
 }
 const persistedMultiPane = readPersistedMultiPaneLayout(MULTI_PANE_STORAGE_KEY)
-const multiPane = useMultiPaneWorkspaceState(persistedMultiPane ?? createInitialLayout())
+const multiPane = useMultiPaneWorkspaceState(persistedMultiPane ?? createInitialLayout(), {
+  // The pane releasing the tab stashes the document's caret and scroll right
+  // before the layout mutation; the receiving pane consumes them on load.
+  captureDocumentViewState: (paneId, path) => {
+    editorRef.value?.capturePaneDocumentViewState(paneId, path)
+  }
+})
 const editorSignalSummariesByPane = ref<Record<string, EditorSignalSummary>>({})
 const shellPersistence = useAppShellPersistence({
   theme: {

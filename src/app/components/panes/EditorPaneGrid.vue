@@ -47,6 +47,11 @@ export type EditorPaneGridExposed = {
   getPaneScrollTop: (paneId: string) => number
   /** Applies a scroll offset once the pane's surface is ready. */
   setPaneScrollTop: (paneId: string, value: number) => Promise<boolean>
+  /**
+   * Stashes the reading state of a document leaving `paneId`, so the pane
+   * receiving its tab can restore caret and scroll; false when unavailable.
+   */
+  capturePaneDocumentViewState: (paneId: string, path: string) => boolean
   /** Local find query of the active pane; null when local find is closed. */
   takeFindQuery: () => string | null
 }
@@ -75,6 +80,7 @@ type EditorViewExposed = {
   saveOpenDocument: (path: string) => Promise<boolean>
   getScrollTop: () => number
   setScrollTop: (value: number) => boolean
+  captureDocumentViewState: (path: string) => boolean
   takeFindQuery: () => string | null
 }
 
@@ -360,6 +366,10 @@ function getPaneScrollTop(paneId: string): number {
   return editorRefs[paneId]?.getScrollTop() ?? 0
 }
 
+function capturePaneDocumentViewState(paneId: string, path: string): boolean {
+  return editorRefs[paneId]?.captureDocumentViewState(path) ?? false
+}
+
 /**
  * Applies a scroll offset to a pane's editor surface.
  *
@@ -405,6 +415,7 @@ defineExpose<EditorPaneGridExposed>({
   getZoom,
   getPaneScrollTop,
   setPaneScrollTop,
+  capturePaneDocumentViewState,
   takeFindQuery,
 })
 
