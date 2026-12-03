@@ -643,5 +643,30 @@ describe('useMultiPaneWorkspaceState', () => {
       expect(captureDocumentViewState).toHaveBeenCalledTimes(1)
       expect(captureDocumentViewState).toHaveBeenCalledWith(pane2, '/vault/b.md')
     })
+
+    it('focuses the receiving pane after a document move', () => {
+      const focusDocumentInPane = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { focusDocumentInPane })
+      store.openDocumentInPane('/vault/a.md')
+      const pane2 = store.splitPane('pane-1', 'row')!
+
+      store.moveTabToPane('pane-1', 'doc:/vault/a.md', pane2)
+      store.moveActiveTabToAdjacentPane('previous')
+
+      expect(focusDocumentInPane).toHaveBeenCalledTimes(2)
+      expect(focusDocumentInPane).toHaveBeenNthCalledWith(1, pane2)
+      expect(focusDocumentInPane).toHaveBeenNthCalledWith(2, 'pane-1')
+    })
+
+    it('does not focus after a non-document move', () => {
+      const focusDocumentInPane = vi.fn()
+      const store = useMultiPaneWorkspaceState(createInitialLayout(), { focusDocumentInPane })
+      store.openInspectorInPane('/vault/photo.png')
+      const pane2 = store.splitPane('pane-1', 'row')!
+
+      store.moveTabToPane('pane-1', 'file-inspector:/vault/photo.png', pane2)
+
+      expect(focusDocumentInPane).not.toHaveBeenCalled()
+    })
   })
 })

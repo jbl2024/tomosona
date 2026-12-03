@@ -54,6 +54,11 @@ export type MultiPaneWorkspaceStateOptions = {
    * Called synchronously, before the layout mutation.
    */
   captureDocumentViewState?: (sourcePaneId: PaneId, path: string) => void
+  /**
+   * Focuses the editor of a pane after one of its tabs was activated by a move,
+   * so the restored caret becomes visible. Called after the layout mutation.
+   */
+  focusDocumentInPane?: (targetPaneId: PaneId) => void
 }
 
 const MAX_PANES = 4
@@ -569,6 +574,9 @@ export function useMultiPaneWorkspaceState(
       },
       activePaneId: targetPaneId
     }
+    if (sourceTab.type === 'document') {
+      options.focusDocumentInPane?.(targetPaneId)
+    }
   }
 
   function revealDocumentInPane(path: string, paneId: PaneId = layout.value.activePaneId) {
@@ -935,6 +943,9 @@ export function useMultiPaneWorkspaceState(
         },
         activePaneId: targetId
       }
+      if (sourceTab.type === 'document') {
+        options.focusDocumentInPane?.(targetId)
+      }
       return true
     }
 
@@ -946,6 +957,9 @@ export function useMultiPaneWorkspaceState(
         [targetId]: withTabs(target, [...target.openTabs, { ...sourceTab }], sourceTab.id)
       },
       activePaneId: targetId
+    }
+    if (sourceTab.type === 'document') {
+      options.focusDocumentInPane?.(targetId)
     }
 
     return true

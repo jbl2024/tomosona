@@ -293,6 +293,12 @@ const multiPane = useMultiPaneWorkspaceState(persistedMultiPane ?? createInitial
   // before the layout mutation; the receiving pane consumes them on load.
   captureDocumentViewState: (paneId, path) => {
     editorRef.value?.capturePaneDocumentViewState(paneId, path)
+  },
+  // The receiving surface may still be mounting, and the editor queues the
+  // request until the moved document finishes loading, so the caret lands at
+  // the restored position once the content is committed.
+  focusDocumentInPane: (paneId) => {
+    void nextTick(() => editorRef.value?.focusPaneEditor(paneId))
   }
 })
 const editorSignalSummariesByPane = ref<Record<string, EditorSignalSummary>>({})

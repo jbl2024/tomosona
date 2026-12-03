@@ -52,6 +52,8 @@ export type EditorPaneGridExposed = {
    * receiving its tab can restore caret and scroll; false when unavailable.
    */
   capturePaneDocumentViewState: (paneId: string, path: string) => boolean
+  /** Focuses a pane's editor after a move activated its document. */
+  focusPaneEditor: (paneId: string) => void
   /** Local find query of the active pane; null when local find is closed. */
   takeFindQuery: () => string | null
 }
@@ -298,6 +300,14 @@ function focusEditor() {
   ensureCall((editor) => editor.focusEditor(), undefined)
 }
 
+/**
+ * Focuses a specific pane's editor. The surface queues the request while the
+ * document is still loading, so calling right after a tab move is safe.
+ */
+function focusPaneEditor(paneId: string) {
+  editorRefs[paneId]?.focusEditor()
+}
+
 async function openNoteHistory() {
   await ensureCall((editor) => editor.openNoteHistory(), Promise.resolve())
 }
@@ -416,6 +426,7 @@ defineExpose<EditorPaneGridExposed>({
   getPaneScrollTop,
   setPaneScrollTop,
   capturePaneDocumentViewState,
+  focusPaneEditor,
   takeFindQuery,
 })
 
