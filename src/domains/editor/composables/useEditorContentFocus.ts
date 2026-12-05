@@ -13,7 +13,10 @@ export function useEditorContentFocus(options: {
   getEditor: () => Editor | null
 }) {
   function focusEditor() {
-    options.getEditor()?.commands.focus()
+    // Focus without scrolling: callers restore the scroll position explicitly
+    // (tab-switch anchor restore, pane-move handoff), so letting the focus
+    // command scrollIntoView would move the viewport away from it.
+    options.getEditor()?.commands.focus(null, { scrollIntoView: false })
   }
 
   function nodeHasEditableDescendant(node: { isTextblock: boolean; descendants?: (fn: (child: { isTextblock: boolean }) => boolean | void) => void }) {
