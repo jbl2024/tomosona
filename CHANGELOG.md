@@ -1,5 +1,11 @@
 # Changelog
 
+## [20261205.3] - 2026-12-05
+
+### Changed
+- perf(startup): lazy-load highlight.js grammars and self-host fonts (6e1687ff)
+- perf(startup): lazy-load heavy editor deps and slim the main bundle (6ed192b1)
+
 ## [20261205.2] - 2026-12-05
 
 ### Changed
