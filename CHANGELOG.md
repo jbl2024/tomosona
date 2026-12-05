@@ -1,5 +1,21 @@
 # Changelog
 
+## [20261205.2] - 2026-12-05
+
+### Changed
+- perf(editor): cache loaded documents by path+version so pane moves skip re-parsing (39a04c6e)
+- perf(editor): parse inline HTML without DOM per paragraph and delay loading overlay by 2s (a045fa8e)
+- perf(files): cut per-entry syscalls in tree listing and parallelize directory loads (3dec8afe)
+- perf(editor): lazy-render mermaid diagrams near the viewport and debounce re-renders (8138bb1e)
+
+### Fixed
+- fix(editor): capture selection from editor state and restore selection, focus, then scroll on tab switch (b81bd3cd)
+- fix(editor): preserve scroll position across tabs and panes (38e4da76)
+- fix(editor): focus without scrolling on tab switch so the restored scroll stays put (77d2bf86)
+- fix(editor): restore exact tab scroll via PM position anchor instead of raw pixel offset (e5b46618)
+- fix(editor): keep loaded tab sessions on switch instead of force-reloading (ce0a1c88)
+- fix(editor): preserve vertical alignment of Mermaid actor labels (e196e67b)
+
 ## [20261205.1] - 2026-12-05
 
 ### Added
