@@ -312,6 +312,16 @@ function sanitizeRenderedSvg(markup: string) {
     styleElement.remove()
   }
 
+  // WebKit can align nested tspans to the alphabetic baseline even when the
+  // sequence actor's text is centered. Carry its alignment onto each line.
+  for (const text of svgRoot.querySelectorAll('text.actor[alignment-baseline]')) {
+    for (const span of text.querySelectorAll('tspan')) {
+      if (!span.hasAttribute('alignment-baseline')) {
+        span.setAttribute('alignment-baseline', text.getAttribute('alignment-baseline')!)
+      }
+    }
+  }
+
   normalizeForeignObjectMarkup(svgRoot)
   return new XMLSerializer().serializeToString(svgRoot)
 }

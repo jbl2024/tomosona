@@ -272,6 +272,30 @@ describe('MermaidNodeView', () => {
     harness.app.unmount()
   })
 
+  it('preserves centered sequence actor lines in WebKit without changing other labels', async () => {
+    mermaidRender.mockResolvedValueOnce({
+      svg: [
+        '<svg xmlns="http://www.w3.org/2000/svg">',
+        '<text class="actor" y="32.5" dominant-baseline="central" alignment-baseline="central">',
+        '<tspan dy="-8">First line</tspan><tspan dy="8">Second line</tspan>',
+        '<tspan alignment-baseline="middle">Explicit alignment</tspan></text>',
+        '<text class="messageText"><tspan>Message</tspan></text>',
+        '</svg>'
+      ].join('')
+    })
+    const harness = mountHarness({ initialCode: 'sequenceDiagram\n  A->>B: Ping' })
+    await flush()
+
+    const lines = harness.root.querySelectorAll('text.actor tspan')
+    expect(lines[0].getAttribute('alignment-baseline')).toBe('central')
+    expect(lines[1].getAttribute('alignment-baseline')).toBe('central')
+    expect(lines[0].getAttribute('dy')).toBe('-8')
+    expect(lines[1].getAttribute('dy')).toBe('8')
+    expect(lines[2].getAttribute('alignment-baseline')).toBe('middle')
+    expect(harness.root.querySelector('.messageText tspan')?.hasAttribute('alignment-baseline')).toBe(false)
+    harness.app.unmount()
+  })
+
   it('opens code editor on preview mouse down and keeps preview visible', async () => {
     const harness = mountHarness()
     await flush()
