@@ -1,11 +1,19 @@
 import { nextTick, ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { TextSelection } from '@tiptap/pm/state'
 import { CalloutNode } from '../lib/tiptap/extensions/CalloutNode'
 import { stashDocumentViewHandoff, takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import type { EditorBlock } from '../lib/markdownBlocks'
+import { markdownToEditorData } from '../lib/markdownBlocks'
+import { clearDocumentCache } from '../lib/documentCache'
+
+vi.mock('../lib/markdownBlocks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/markdownBlocks')>()
+  return { ...actual, markdownToEditorData: vi.fn(actual.markdownToEditorData) }
+})
+const markdownToEditorDataSpy = vi.mocked(markdownToEditorData)
 import type { DocumentSession } from './useDocumentEditorSessions'
 import {
   type CaptureHeavyRenderEpoch,
@@ -221,6 +229,15 @@ function outlineOf(editor: Editor): Array<{ level: number; text: string }> {
 }
 
 describe('useEditorFileLifecycle', () => {
+  beforeEach(() => {
+    clearDocumentCache()
+    markdownToEditorDataSpy.mockClear()
+  })
+
+  afterEach(() => {
+    clearDocumentCache()
+  })
+
   it.each([
     'Body\n\n> [!INFO]\n> Last callout',
     '> [!INFO]\n> First callout\n\nBody\n\n> [!INFO]\n> Last callout',
@@ -676,6 +693,75 @@ describe('useEditorFileLifecycle', () => {
     expect(options.uiPort.emitOutlineSoon).toHaveBeenCalledWith('a.md')
     expect(options.uiPort.updateGutterHitboxStyle).toHaveBeenCalled()
     expect(options.sessionPort.holder.value?.scrollTop).toBe(42)
+  })
+
+  function realEditorSession(path: string): DocumentSession {
+    return {
+      ...createSession(path),
+      editor: new Editor({
+        element: document.createElement('div'),
+        extensions: [StarterKit, CalloutNode],
+        content: '<p></p>'
+      })
+    }
+  }
+
+  it('reuses the cached document when reloading with an unchanged disk version (pane move)', async () => {
+    const content = '# Title\n\nBody text with **bold**'
+    const version = { mtimeMs: 1000, size: content.length }
+    const readNoteSnapshot = vi.fn(async (path: string) => ({ path, content, version }))
+    const { options, sessions } = createOptions({
+      ioPort: { readNoteSnapshot } as Partial<EditorFileLifecycleIoPort>
+    })
+    sessions['a.md'] = realEditorSession('a.md')
+    const lifecycle = useEditorFileLifecycle(options)
+
+    await lifecycle.loadCurrentFile('a.md', { requestId: 1 })
+    expect(markdownToEditorDataSpy).toHaveBeenCalledTimes(1)
+    const firstDocText = sessions['a.md'].editor.state.doc.textContent
+
+    // Simulate a pane move: the source pane destroys its session, the target
+    // pane creates a fresh editor and loads the same disk version.
+    sessions['a.md'].editor.destroy()
+    delete sessions['a.md']
+    sessions['a.md'] = realEditorSession('a.md')
+    markdownToEditorDataSpy.mockClear()
+
+    await lifecycle.loadCurrentFile('a.md', { requestId: 2 })
+    expect(readNoteSnapshot).toHaveBeenCalledTimes(2) // disk version still verified
+    expect(markdownToEditorDataSpy).not.toHaveBeenCalled() // no re-parse on cache hit
+    expect(sessions['a.md'].isLoaded).toBe(true)
+    expect(sessions['a.md'].editor.state.doc.textContent).toBe(firstDocText)
+    sessions['a.md'].editor.destroy()
+  })
+
+  it('reloads from disk when the disk version changed', async () => {
+    const contents = ['# Title\n\nFirst version', '# Title\n\nSecond version']
+    const versions = [
+      { mtimeMs: 1000, size: contents[0].length },
+      { mtimeMs: 2000, size: contents[1].length }
+    ]
+    let call = 0
+    const readNoteSnapshot = vi.fn(async (path: string) => ({ path, content: contents[call], version: versions[call] }))
+    const { options, sessions } = createOptions({
+      ioPort: { readNoteSnapshot } as Partial<EditorFileLifecycleIoPort>
+    })
+    sessions['a.md'] = realEditorSession('a.md')
+    const lifecycle = useEditorFileLifecycle(options)
+
+    await lifecycle.loadCurrentFile('a.md', { requestId: 1 })
+    expect(sessions['a.md'].editor.state.doc.textContent).toContain('First version')
+
+    call = 1
+    sessions['a.md'].editor.destroy()
+    delete sessions['a.md']
+    sessions['a.md'] = realEditorSession('a.md')
+    markdownToEditorDataSpy.mockClear()
+
+    await lifecycle.loadCurrentFile('a.md', { requestId: 2 })
+    expect(markdownToEditorDataSpy).toHaveBeenCalledTimes(1) // cache miss: full re-parse
+    expect(sessions['a.md'].editor.state.doc.textContent).toContain('Second version')
+    sessions['a.md'].editor.destroy()
   })
 
   it('hides a first heading that repeats the file name and keeps non-matching headings visible', async () => {

@@ -1,10 +1,11 @@
 import { nextTick, type Ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
-import { Selection } from '@tiptap/pm/state'
+import { EditorState, Selection } from '@tiptap/pm/state'
 import type { EditorBlock } from '../lib/markdownBlocks'
 import { editorDataToMarkdown, markdownToEditorData } from '../lib/markdownBlocks'
 import { composeMarkdownDocument, serializeFrontmatter, type FrontmatterEnvelope } from '../lib/frontmatter'
 import { takeDocumentViewHandoff } from '../lib/documentViewHandoff'
+import { cacheDocument, getCachedDocument } from '../lib/documentCache'
 import { composeTitleHeading, matchTitleHeading, stripTitleHeading } from '../lib/noteTitleHeading'
 import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
 import { analyzeHeavyRenderMarkdown } from '../lib/heavyRender'
@@ -351,6 +352,9 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         if (typeof loadOptions?.requestId === 'number' && !requestPort.isCurrentRequest(loadOptions.requestId)) {
           return
         }
+        // A document already in memory for this exact disk version (for example
+        // after a pane move) skips markdown parsing and doc construction below.
+        const cachedDoc = getCachedDocument(path, snapshot.version)
 
         documentPort.parseAndStoreFrontmatter(path, snapshot.content)
         const rawBody = documentPort.frontmatterByPath.value[path]?.body ?? snapshot.content
@@ -390,7 +394,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
           await flushUiFrame()
         }
 
-        const parsed = markdownToEditorData(body)
+        const parsed = cachedDoc ? null : markdownToEditorData(body)
         documentPort.syncLoadedTitle(path, documentPort.noteTitleFromPath(path))
         const shouldWaitForHeavyRender = heavyAnalysis.isHeavy && typeof options.waitForHeavyRenderIdle === 'function'
         const heavyRenderEpoch = shouldWaitForHeavyRender && typeof options.captureHeavyRenderEpoch === 'function'
@@ -411,7 +415,17 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
 
         sessionPort.setSuppressOnChange(true)
         try {
-          session.editor.commands.setContent(toLoadedTiptapDoc(parsed.blocks as EditorBlock[]), { emitUpdate: false })
+          if (cachedDoc) {
+            // Reuse the immutable cached doc instead of rebuilding it from
+            // markdown: same schema and plugins, fresh state on the new editor.
+            session.editor.view.updateState(EditorState.create({
+              schema: session.editor.schema,
+              doc: cachedDoc,
+              plugins: session.editor.state.plugins
+            }))
+          } else {
+            session.editor.commands.setContent(toLoadedTiptapDoc(parsed!.blocks as EditorBlock[]), { emitUpdate: false })
+          }
           if (!session.isLoaded) {
             const handoffCaret = session.caret
             if (handoffCaret) {
@@ -476,6 +490,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         session.currentDiskVersion = snapshot.version
         session.conflict = null
         session.isLoaded = true
+        cacheDocument(path, snapshot.version, session.editor.state?.doc)
         sessionPort.setDirty(path, false)
       }
 
@@ -662,6 +677,9 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         savedSession.currentDiskVersion = result.version
         savedSession.conflict = null
         savedSession.isLoaded = true
+        // Keep the in-memory doc in sync with the new disk version so a later
+        // pane move reuses it instead of reloading from disk.
+        cacheDocument(savePath, result.version, savedSession.editor.state?.doc)
       }
 
       documentPort.parseAndStoreFrontmatter(savePath, markdown)
@@ -726,6 +744,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
       session.baseVersion = result.version
       session.currentDiskVersion = result.version
       session.conflict = null
+      cacheDocument(path, result.version, session.editor.state?.doc)
       documentPort.parseAndStoreFrontmatter(path, markdown)
       sessionPort.setDirty(path, false)
       return true
