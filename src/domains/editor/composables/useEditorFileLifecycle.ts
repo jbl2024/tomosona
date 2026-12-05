@@ -325,6 +325,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
     const handoff = takeDocumentViewHandoff(path)
     if (handoff && shouldReloadContent && !session.isLoaded) {
       session.scrollTop = Math.max(0, Math.round(handoff.scrollTop))
+      session.scrollAnchor = handoff.scrollAnchor ?? null
       session.caret = handoff.caret
     }
 

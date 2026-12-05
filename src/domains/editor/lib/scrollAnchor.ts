@@ -55,7 +55,8 @@ export function restoreScrollWithAnchor(
     try {
       const coords = editor.view.coordsAtPos(anchor.pos)
       const rect = holder.getBoundingClientRect()
-      const target = coords.top - rect.top - anchor.viewOffset
+      // Viewport coordinates describe a delta from the current scroll, not an absolute offset.
+      const target = holder.scrollTop + coords.top - rect.top - anchor.viewOffset
       if (Number.isFinite(target)) {
         holder.scrollTop = Math.max(0, target)
         return

@@ -931,6 +931,37 @@ describe('useEditorFileLifecycle', () => {
   })
 
   describe('cross-pane handoff', () => {
+    it('restores the visual anchor when text reflows in the receiving pane', async () => {
+      const editor = new Editor({ extensions: [StarterKit, CalloutNode] })
+      const { options, sessions } = createOptions()
+      sessions['a.md'].editor = editor
+      const holder = options.sessionPort.holder.value!
+      holder.scrollTop = 100
+      vi.spyOn(editor.view, 'coordsAtPos').mockImplementation(() => ({
+        top: 600 - holder.scrollTop,
+        bottom: 620 - holder.scrollTop,
+        left: 0,
+        right: 0
+      }))
+      stashDocumentViewHandoff('a.md', {
+        caret: { kind: 'pm-selection', from: 2, to: 4 },
+        scrollTop: 240,
+        scrollAnchor: { pos: 2, viewOffset: 30 }
+      })
+
+      try {
+        await useEditorFileLifecycle(options).loadCurrentFile('a.md', { requestId: 1 })
+
+        expect(holder.scrollTop).toBe(570)
+        expect(editor.view.coordsAtPos(2).top).toBe(30)
+        expect(editor.state.selection.from).toBe(2)
+        expect(sessions['a.md'].scrollAnchor).toEqual({ pos: 2, viewOffset: 30 })
+        expect(takeDocumentViewHandoff('a.md')).toBeNull()
+      } finally {
+        editor.destroy()
+      }
+    })
+
     it('restores the caret and scroll handed off by a pane move', async () => {
       const editor = new Editor({ extensions: [StarterKit, CalloutNode] })
       const { options, sessions } = createOptions()

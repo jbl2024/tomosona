@@ -57,6 +57,7 @@ import { useEditorSourceMode } from '../composables/useEditorSourceMode'
 import { useSourceEditorRuntime } from '../composables/useSourceEditorRuntime'
 import { extractSelectionClipboardPayload } from '../lib/editorClipboard'
 import { stashDocumentViewHandoff } from '../lib/documentViewHandoff'
+import { captureScrollAnchor } from '../lib/scrollAnchor'
 import { toPersistedTextSelection } from '../lib/tiptap/selectionSnapshot'
 import {
   EMPTY_EDITOR_SIGNAL_SUMMARY,
@@ -859,7 +860,10 @@ function captureDocumentViewState(path: string): boolean {
     : session.scrollTop
   stashDocumentViewHandoff(trimmed, {
     caret: { kind: 'pm-selection', from: selection.from, to: selection.to },
-    scrollTop: Math.max(0, Math.round(scrollTop))
+    scrollTop: Math.max(0, Math.round(scrollTop)),
+    scrollAnchor: trimmed === currentPath.value && holder.value
+      ? captureScrollAnchor(session.editor, holder.value)
+      : session.scrollAnchor ?? null
   })
   return true
 }

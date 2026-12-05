@@ -1,4 +1,5 @@
 import type { PmSelectionSnapshot } from '../composables/useDocumentEditorSessions'
+import type { ScrollAnchor } from './scrollAnchor'
 
 /**
  * Reading state of a document leaving its pane: where the caret was and how far
@@ -8,6 +9,8 @@ import type { PmSelectionSnapshot } from '../composables/useDocumentEditorSessio
 export type DocumentViewHandoff = {
   caret: PmSelectionSnapshot | null
   scrollTop: number
+  /** Rich-editor viewport anchor, preserved when the receiving pane reflows text. */
+  scrollAnchor?: ScrollAnchor | null
   scrollLeft?: number
 }
 

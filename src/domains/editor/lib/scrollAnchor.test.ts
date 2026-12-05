@@ -49,6 +49,48 @@ describe('restoreScrollWithAnchor', () => {
     expect(holder.scrollTop).toBe(770)
   })
 
+  it('restores from a nonzero scroll and remains stable on repeated restoration', () => {
+    const holder = fakeHolder(100, 0)
+    holder.scrollTop = 300
+    const editor = fakeEditor({})
+    // Model viewport coordinates moving with the scroll, as in the browser.
+    vi.mocked(editor.view.coordsAtPos).mockImplementation(() => ({
+      top: 900 - holder.scrollTop,
+      bottom: 920 - holder.scrollTop,
+      left: 0,
+      right: 0
+    }))
+    const anchor = { pos: 42, viewOffset: 30 }
+
+    restoreScrollWithAnchor(editor, holder, anchor, 555)
+    expect(holder.scrollTop).toBe(770)
+
+    restoreScrollWithAnchor(editor, holder, anchor, 555)
+    expect(holder.scrollTop).toBe(770)
+  })
+
+  it('preserves the captured visual position after content above the anchor grows', () => {
+    const holder = fakeHolder(100, 0)
+    holder.scrollTop = 770
+    let documentTop = 800
+    const editor = fakeEditor({ hitPos: 42 })
+    vi.mocked(editor.view.coordsAtPos).mockImplementation(() => ({
+      top: 100 + documentTop - holder.scrollTop,
+      bottom: 120 + documentTop - holder.scrollTop,
+      left: 0,
+      right: 0
+    }))
+    const anchor = captureScrollAnchor(editor, holder)
+    expect(anchor).toEqual({ pos: 42, viewOffset: 30 })
+
+    documentTop += 200
+    holder.scrollTop = 50
+    restoreScrollWithAnchor(editor, holder, anchor, 770)
+
+    expect(holder.scrollTop).toBe(970)
+    expect(editor.view.coordsAtPos(42).top - holder.getBoundingClientRect().top).toBe(30)
+  })
+
   it('falls back to the raw offset when the anchor no longer maps into the doc', () => {
     const holder = fakeHolder(0, 0)
     const editor = fakeEditor({ throwOn: 'coords' })

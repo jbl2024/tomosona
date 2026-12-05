@@ -248,14 +248,19 @@ describe('useEditorDocumentRuntime', () => {
     sessionB.isLoaded = true
     sessionB.scrollTop = 50
     sessionB.scrollAnchor = { pos: 20, viewOffset: -30 }
-    // B's view maps pos 20 to viewport y 700; the holder rect top is 0 in jsdom.
-    sessionB.editor.view.coordsAtPos = vi.fn(() => ({ top: 700, bottom: 720, left: 0, right: 0 })) as never
+    // B's anchor is at document y 700; viewport coordinates track the current scroll.
+    sessionB.editor.view.coordsAtPos = vi.fn(() => ({
+      top: 700 - harness.holderEl.scrollTop,
+      bottom: 720 - harness.holderEl.scrollTop,
+      left: 0,
+      right: 0
+    })) as never
     harness.holderEl.scrollTop = 111
 
     harness.path.value = 'b.md'
     await flushUi()
 
-    // Anchor math: coords.top(700) - rect.top(0) - viewOffset(-30) = 730,
+    // Anchor math: document y(700) - viewOffset(-30) = 730,
     // i.e. the exact visual position, not the raw stored offset 50.
     expect(harness.holderEl.scrollTop).toBe(730)
 

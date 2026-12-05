@@ -5,12 +5,14 @@ describe('documentViewHandoff', () => {
   it('returns the stashed state once and clears it', () => {
     stashDocumentViewHandoff('/vault/a.md', {
       caret: { kind: 'pm-selection', from: 4, to: 9 },
-      scrollTop: 320
+      scrollTop: 320,
+      scrollAnchor: { pos: 4, viewOffset: 20 }
     })
 
     expect(takeDocumentViewHandoff('/vault/a.md')).toEqual({
       caret: { kind: 'pm-selection', from: 4, to: 9 },
-      scrollTop: 320
+      scrollTop: 320,
+      scrollAnchor: { pos: 4, viewOffset: 20 }
     })
     expect(takeDocumentViewHandoff('/vault/a.md')).toBeNull()
   })
