@@ -477,19 +477,24 @@ function updateSpellcheckState(
     return { language, decorations: mapped }
   }
 
-  let decorations = mapped
+  const removed: Decoration[] = []
+  const added: Decoration[] = []
   for (const block of collectChangedTextblocks(doc, changedRanges)) {
     // Decorations never cross textblock boundaries; the content range avoids
     // removing a neighbor block's decoration that ends at this block's start.
-    decorations = decorations.remove(decorations.find(block.pos + 1, block.pos + block.node.nodeSize - 1))
+    for (const decoration of mapped.find(block.pos + 1, block.pos + block.node.nodeSize - 1)) {
+      removed.push(decoration)
+    }
     if (isIgnoredTextblock(block.node)) continue
     for (const range of collectSpellcheckTextblockRanges(block.node, language, spellchecker, options)) {
-      decorations = decorations.add(doc, [
+      added.push(
         createSpellcheckInlineDecoration(block.pos + range.from, block.pos + range.to)
-      ])
+      )
     }
   }
-  return { language, decorations }
+  // Loading/pasting many blocks should update the decoration tree once, rather
+  // than copy its growing structure for each misspelled word.
+  return { language, decorations: mapped.remove(removed).add(doc, added) }
 }
 
 function isSpellcheckWordIgnored(

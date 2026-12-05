@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/vue-3'
+import { DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { collectSpellcheckDecorationRanges, SpellcheckExtension, getSpellcheckState, getSpellcheckSuggestions, refreshSpellcheckDecorations } from './Spellcheck'
 
@@ -89,6 +90,28 @@ describe('SpellcheckExtension', () => {
 
     expect(ranges).toHaveLength(0)
     editor.destroy()
+  })
+
+  it('batches decorations when loading a large document into an empty editor', async () => {
+    await getSpellcheckSuggestions('en', 'wrld')
+    const editor = new Editor({
+      content: '',
+      extensions: [StarterKit, SpellcheckExtension.configure({ getLanguage: () => 'en' })]
+    })
+    await Promise.resolve()
+    const add = vi.spyOn(DecorationSet.prototype, 'add')
+    try {
+      editor.commands.setContent('<p>Hello wrld wrld</p>'.repeat(500))
+      const ranges = getSpellcheckState(editor.state).decorations.find()
+      expect(ranges).toHaveLength(1000)
+      expect(ranges.every(({ from, to }) => editor.state.doc.textBetween(from, to) === 'wrld')).toBe(true)
+      expect(add).toHaveBeenCalledTimes(1)
+      editor.commands.setContent('<p>Hello world</p>')
+      expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(0)
+    } finally {
+      add.mockRestore()
+      editor.destroy()
+    }
   })
 
   it('checks only the edited block in a long document and keeps shifted ranges correct', async () => {

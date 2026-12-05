@@ -40,15 +40,19 @@ export const AdjacentListNormalizer = Extension.create({
             && current.type === following?.type
           // Only remove a separator that was emptied by this edit. A newly
           // created empty paragraph is an intentional split between lists.
-          let oldBoundary = boundary
-          for (let i = transactions.length - 1; i >= 0; i -= 1) {
-            oldBoundary = transactions[i].mapping.invert().map(oldBoundary, 1)
-          }
-          const oldSeparator = oldState.doc.nodeAt(oldBoundary)
-          const wasNonEmptyParagraph = oldSeparator?.type.name === 'paragraph' && oldSeparator.content.size > 0
-          if (isEmptySeparator && listsAroundSeparator && wasNonEmptyParagraph) {
-            transaction.delete(boundary, boundary + next.nodeSize)
-            continue
+          if (isEmptySeparator && listsAroundSeparator) {
+            // Looking up every old block makes ordinary typing quadratic in
+            // long documents. Only list separators need their previous content.
+            let oldBoundary = transaction.mapping.invert().map(boundary, 1)
+            for (let i = transactions.length - 1; i >= 0; i -= 1) {
+              oldBoundary = transactions[i].mapping.invert().map(oldBoundary, 1)
+            }
+            const oldSeparator = oldState.doc.nodeAt(oldBoundary)
+            const wasNonEmptyParagraph = oldSeparator?.type.name === 'paragraph' && oldSeparator.content.size > 0
+            if (wasNonEmptyParagraph) {
+              transaction.delete(boundary, boundary + next.nodeSize)
+              continue
+            }
           }
 
           position = boundary
