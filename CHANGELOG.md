@@ -1,5 +1,15 @@
 # Changelog
 
+## [20261205.1] - 2026-12-05
+
+### Added
+- feat(editor): compact spacing and add note mode switching (f8378dc9)
+
+### Changed
+- test(editor): fix empty paragraph fixture typing (a2bd3263)
+- perf(editor): reduce typing and loading overhead for large notes (5e520c27)
+- perf(editor): coalesce scroll geometry updates (91e4734d)
+
 ## [20261203.1] - 2026-12-03
 
 ### Added
