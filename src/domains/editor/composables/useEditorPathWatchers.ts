@@ -50,19 +50,13 @@ export type UseEditorPathWatchersOptions = {
  * - Run host-provided mount/unmount lifecycle hooks.
  */
 export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
-  function shouldCaptureCaretFromHolder(): boolean {
-    if (!options.holder.value) return false
-    const active = typeof document !== 'undefined' ? document.activeElement : null
-    return Boolean(active && options.holder.value.contains(active))
-  }
-
   watch(
     () => options.path.value,
     async (next, prev) => {
       if (prev && options.holder.value) {
-        if (shouldCaptureCaretFromHolder()) {
-          options.captureCaret(prev)
-        }
+        // Capture from editor state, not DOM focus: a tab click moves focus to
+        // the tab strip, and skipping the capture then would lose the selection.
+        options.captureCaret(prev)
         const prevSession = options.getSession(prev)
         if (prevSession) {
           prevSession.scrollTop = options.holder.value.scrollTop
@@ -75,9 +69,7 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
         options.nextRequestId()
         const activePath = options.getActivePath()
         if (activePath) {
-          if (shouldCaptureCaretFromHolder()) {
-            options.captureCaret(activePath)
-          }
+          options.captureCaret(activePath)
           if (options.holder.value) {
             const activeSession = options.getSession(activePath)
             if (activeSession) {
@@ -104,17 +96,19 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
       options.setActiveSession(nextPath)
 
       const nextSession = options.getSession(nextPath)
-      // Let the v-show flip apply, then restore the scroll in the same
-      // microtask chain (still before paint): post-flip so the browser does
-      // not clamp the offset against the outgoing pane's height, pre-paint so
-      // the first frame already shows the right position. The anchor keeps the
-      // exact visual position even if lazy content changed height while hidden.
+      // Let the v-show flip apply, then restore the view in the same microtask
+      // chain (still before paint): post-flip so the browser does not clamp the
+      // offset against the outgoing pane's height, pre-paint so the first frame
+      // already shows the right position. Order matters: selection and focus
+      // first, scroll last, so any focus-induced scroll cannot win. The anchor
+      // keeps the exact visual position even if lazy content changed height
+      // while the tab was hidden.
       await nextTick()
-      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
-        restoreScrollWithAnchor(nextSession.editor, options.holder.value, nextSession.scrollAnchor ?? null, nextSession.scrollTop)
-      }
       if (nextSession?.isLoaded) {
         options.focusLoadedSession?.(nextPath)
+      }
+      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
+        restoreScrollWithAnchor(nextSession.editor, options.holder.value, nextSession.scrollAnchor ?? null, nextSession.scrollTop)
       }
       await options.loadCurrentFile(nextPath, { requestId })
     }

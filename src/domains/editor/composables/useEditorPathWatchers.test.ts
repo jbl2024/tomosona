@@ -179,7 +179,7 @@ describe('useEditorPathWatchers', () => {
     document.body.innerHTML = ''
   })
 
-  it('captures caret only when holder owns focus', async () => {
+  it('captures caret from editor state even when focus is outside the holder (tab click)', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
@@ -227,9 +227,11 @@ describe('useEditorPathWatchers', () => {
     app.mount(root)
     await flushUi()
 
+    // A tab click moves focus to the tab strip; the selection must still be
+    // captured so it survives the switch.
     path.value = 'b.md'
     await flushUi()
-    expect(captureCaret).not.toHaveBeenCalled()
+    expect(captureCaret).toHaveBeenCalledWith('a.md')
 
     focusable.focus()
     path.value = 'a.md'

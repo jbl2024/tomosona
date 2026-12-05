@@ -488,10 +488,11 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
     focusLoadedSession: (path) => {
       // The editor keeps its ProseMirror selection across tab switches; only
       // DOM focus is lost when its pane is hidden. Re-apply the remembered
-      // caret (captured when the tab was left) so the cursor reappears exactly
-      // where it was, then focus without scrolling: view.focus() is used
-      // instead of the focus command because the command scrolls the
-      // selection into view, while the scroll offset is restored explicitly.
+      // selection (captured from editor state when the tab was left, so ranges
+      // survive too) and focus without scrolling: view.focus() is immediate
+      // and preventScroll, unlike the focus command which scrolls the selection
+      // into view. The caller restores the scroll offset after this hook, so it
+      // always wins over any focus-induced scroll.
       const target = sessionStore.getSession(path)
       if (!target?.isLoaded) return
       const caret = target.caret
@@ -507,7 +508,7 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
       if (view && typeof view.focus === 'function') {
         view.focus()
       } else {
-        target.editor.commands.focus?.()
+        target.editor.commands.focus?.(null, { scrollIntoView: false })
       }
     },
     getSession,
