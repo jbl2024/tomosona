@@ -1,5 +1,5 @@
 import { createApp, defineComponent, h, nextTick, ref, type ComponentPublicInstance } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import SourceEditorPane from './SourceEditorPane.vue'
 
 async function flushUi() {
@@ -7,6 +7,11 @@ async function flushUi() {
   await Promise.resolve()
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   await nextTick()
+}
+
+// CodeMirror loads lazily on mount, so tests wait for the editor DOM to appear.
+async function waitForEditor(root: HTMLElement) {
+  await vi.waitFor(() => expect(root.querySelector('.cm-editor')).toBeTruthy())
 }
 
 describe('SourceEditorPane', () => {
@@ -34,9 +39,9 @@ describe('SourceEditorPane', () => {
 
     app.mount(root)
     await flushUi()
+    await waitForEditor(root)
 
     expect(root.querySelector('.cm-gutters')).toBeTruthy()
-    expect(root.querySelector('.cm-editor')).toBeTruthy()
 
     app.unmount()
   })
@@ -61,6 +66,7 @@ describe('SourceEditorPane', () => {
 
     app.mount(root)
     await flushUi()
+    await waitForEditor(root)
 
     sourcePane.value?.openSearch()
     await flushUi()
@@ -112,6 +118,7 @@ describe('SourceEditorPane', () => {
 
     app.mount(root)
     await flushUi()
+    await waitForEditor(root)
     const editors = [...root.querySelectorAll('.cm-content')] as HTMLElement[]
 
     editors[0].dispatchEvent(new CustomEvent('tomosona:source-find', { bubbles: true }))
@@ -150,7 +157,7 @@ describe('SourceEditorPane', () => {
 
     app.mount(root)
     await flushUi()
-    expect(root.querySelector('.cm-editor')).toBeTruthy()
+    await waitForEditor(root)
 
     cursorStyle.value = 'underline'
     cursorBlink.value = true

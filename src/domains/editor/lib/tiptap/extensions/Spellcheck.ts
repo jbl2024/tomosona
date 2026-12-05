@@ -4,10 +4,6 @@ import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import nspell from 'nspell'
-import englishDictionaryAff from '../../../../../../node_modules/dictionary-en/index.aff?raw'
-import englishDictionaryDic from '../../../../../../node_modules/dictionary-en/index.dic?raw'
-import frenchDictionaryAff from '../../../../../../node_modules/dictionary-fr/index.aff?raw'
-import frenchDictionaryDic from '../../../../../../node_modules/dictionary-fr/index.dic?raw'
 import { resolveSpellcheckLanguage, type SpellcheckLanguage } from '../../../lib/spellcheck'
 
 /**
@@ -268,19 +264,31 @@ export function rankSpellcheckSuggestions(
 }
 
 const spellcheckerCache = new Map<SpellcheckLanguage, Spellchecker>()
+// In-flight loads are shared so a deferred warmup and a first editor open never
+// parse the same dictionary twice.
+const spellcheckerPending = new Map<SpellcheckLanguage, Promise<Spellchecker>>()
 const spellcheckerLoaders: Record<SpellcheckLanguage, () => Promise<Spellchecker>> = {
   en: loadEnglishSpellchecker,
   fr: loadFrenchSpellchecker
 }
 
+// Dictionary files are fetched as separate assets on first use: embedding them
+// as raw strings put ~2 MB of dictionary text into the main bundle and pushed
+// its parse cost onto the startup critical path.
 async function loadEnglishSpellchecker() {
-  const spellchecker = nspell({ aff: englishDictionaryAff, dic: englishDictionaryDic })
-  return spellchecker
+  const [{ default: aff }, { default: dic }] = await Promise.all([
+    import('../../../../../../node_modules/dictionary-en/index.aff?raw'),
+    import('../../../../../../node_modules/dictionary-en/index.dic?raw')
+  ])
+  return nspell({ aff, dic })
 }
 
 async function loadFrenchSpellchecker() {
-  const spellchecker = nspell({ aff: frenchDictionaryAff, dic: frenchDictionaryDic })
-  return spellchecker
+  const [{ default: aff }, { default: dic }] = await Promise.all([
+    import('../../../../../../node_modules/dictionary-fr/index.aff?raw'),
+    import('../../../../../../node_modules/dictionary-fr/index.dic?raw')
+  ])
+  return nspell({ aff, dic })
 }
 
 function getSpellchecker(language: SpellcheckLanguage): Spellchecker | null {
@@ -291,10 +299,17 @@ async function ensureSpellchecker(language: SpellcheckLanguage): Promise<Spellch
   const cached = getSpellchecker(language)
   if (cached) return cached
 
+  const pending = spellcheckerPending.get(language)
+  if (pending) return pending
+
   const loader = spellcheckerLoaders[language]
-  const spellchecker = await loader()
-  spellcheckerCache.set(language, spellchecker)
-  return spellchecker
+  const loading = loader().then((spellchecker) => {
+    spellcheckerCache.set(language, spellchecker)
+    spellcheckerPending.delete(language)
+    return spellchecker
+  })
+  spellcheckerPending.set(language, loading)
+  return loading
 }
 
 function isCodeTextNode(node: ProseMirrorNode): boolean {

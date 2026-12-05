@@ -33,7 +33,8 @@ use editor_sync::{read_note_snapshot, save_note_buffer};
 use fs_ops::{
     clear_working_folder, copy_entry, create_entry, create_extracted_note, create_inline_note,
     duplicate_entry, import_asset_files, is_text_file, list_children, list_markdown_files,
-    move_entry, open_external_url, open_path_external, path_exists, read_file_metadata,
+    list_workspace_files, move_entry, open_external_url, open_path_external, path_exists,
+    read_file_metadata,
     read_image_data_url, read_pdf_data_url, read_text_file, rename_entry,
     render_pandoc_preview_html, render_spreadsheet_preview_html, reveal_in_file_manager,
     select_working_folder, set_working_folder, trash_entry, write_text_file,
@@ -333,6 +334,7 @@ pub fn run() {
             set_working_folder,
             list_children,
             list_markdown_files,
+            list_workspace_files,
             path_exists,
             read_text_file,
             is_text_file,

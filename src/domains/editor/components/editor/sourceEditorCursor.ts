@@ -1,5 +1,6 @@
 import type { Extension } from '@codemirror/state'
-import { drawSelection, EditorView } from '@codemirror/view'
+
+type CodeMirrorViewModule = typeof import('@codemirror/view')
 
 /**
  * Cursor shape options for the source editor. Mirrors the app-level editor
@@ -36,6 +37,7 @@ const SMOOTH_BLINK_KEYFRAMES = { '0%': { opacity: 1 }, '40%': { opacity: 1 }, '7
  *   instead of hard-cutting, matching the rich text editor.
  */
 export function resolveSourceCursorExtensions(
+  viewModule: CodeMirrorViewModule,
   style: SourceCursorStyle | undefined,
   blink: boolean | undefined
 ): Extension[] {
@@ -57,7 +59,7 @@ export function resolveSourceCursorExtensions(
     }
 
   return [
-    EditorView.theme({
+    viewModule.EditorView.theme({
       '.cm-cursor': shape,
       '&.cm-focused > .cm-scroller > .cm-cursorLayer': {
         animationTimingFunction: 'ease-in-out'
@@ -65,6 +67,6 @@ export function resolveSourceCursorExtensions(
       '@keyframes cm-blink': SMOOTH_BLINK_KEYFRAMES,
       '@keyframes cm-blink2': SMOOTH_BLINK_KEYFRAMES
     }),
-    drawSelection({ cursorBlinkRate: blink === false ? 0 : CURSOR_BLINK_RATE_MS })
+    viewModule.drawSelection({ cursorBlinkRate: blink === false ? 0 : CURSOR_BLINK_RATE_MS })
   ]
 }

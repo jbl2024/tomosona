@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import mermaid from 'mermaid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
 import { TextSelection } from '@tiptap/pm/state'
@@ -68,6 +67,16 @@ type MermaidRuntimeState = {
   initialized: boolean
   instanceSeq: number
   themeKey: 'light' | 'dark' | null
+}
+
+type MermaidApi = typeof import('mermaid')['default']
+
+// Mermaid core is loaded on first diagram render: keeping it out of the main
+// bundle removes its weight from the startup parse.
+let mermaidModulePromise: Promise<MermaidApi> | null = null
+function loadMermaid(): Promise<MermaidApi> {
+  mermaidModulePromise ??= import('mermaid').then((module) => module.default)
+  return mermaidModulePromise
 }
 
 type FontFaceSetLike = {
@@ -197,7 +206,7 @@ function buildMermaidConfig(themeKey: 'light' | 'dark') {
   }
 }
 
-function ensureMermaid() {
+function ensureMermaid(mermaid: MermaidApi) {
   const runtime = runtimeState()
   const themeKey = resolveThemeKey()
   if (runtime.initialized && runtime.themeKey === themeKey) return
@@ -445,7 +454,9 @@ async function renderPreview() {
   }
 
   if (!(await waitForFontsReady(requestId))) return
-  ensureMermaid()
+  const mermaid = await loadMermaid()
+  if (requestId !== renderRequestId) return
+  ensureMermaid(mermaid)
   const renderToken = beginHeavyRender('mermaid-node-view')
   try {
     const id = `tomosona-mermaid-${instanceId}-${++renderCount}`

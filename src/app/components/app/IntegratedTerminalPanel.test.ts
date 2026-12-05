@@ -86,8 +86,9 @@ describe('IntegratedTerminalPanel', () => {
     await nextTick()
     await nextTick()
 
+    // The xterm modules load lazily on first tab creation.
+    await vi.waitFor(() => expect(mocks.startTerminalSession).toHaveBeenCalledTimes(2))
     expect(mounted.root.querySelectorAll('.terminal-tab')).toHaveLength(2)
-    expect(mocks.startTerminalSession).toHaveBeenCalledTimes(2)
     mounted.app.unmount()
   })
 

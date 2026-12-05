@@ -9,6 +9,13 @@ edition = "2021"
 name = "tomosona_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Release profile tuned for app startup: a smaller, stripped binary loads and
+# maps faster than the default release settings.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
 [build-dependencies]
 tauri-build = { version = "2.7.0", features = [] }
 

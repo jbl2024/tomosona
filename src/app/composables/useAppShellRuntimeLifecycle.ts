@@ -75,6 +75,20 @@ export function useAppShellRuntimeLifecycle(options: UseAppShellRuntimeLifecycle
     window.removeEventListener('mouseup', options.windowPort.stopResize)
   }
 
+  /**
+   * Runs idle-only work (dictionary warmup) once the shell has painted, so the
+   * nspell parse never competes with startup rendering. The timeout keeps the
+   * warmup from starving indefinitely when the main thread stays busy.
+   */
+  function scheduleIdleWork(work: () => void) {
+    if (typeof window === 'undefined') return
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => work(), { timeout: 2000 })
+    } else {
+      window.setTimeout(work, 0)
+    }
+  }
+
   async function start() {
     if (started) {
       return startPromise ?? undefined
@@ -83,7 +97,7 @@ export function useAppShellRuntimeLifecycle(options: UseAppShellRuntimeLifecycle
     started = true
     const currentGeneration = ++lifecycleGeneration
     startPromise = (async () => {
-      void warmupSpellcheckDictionaries()
+      scheduleIdleWork(() => void warmupSpellcheckDictionaries())
       options.persistencePort.initializeShellPersistence()
       options.spellcheckPort.loadSpellcheckPreference()
       addGlobalListeners()

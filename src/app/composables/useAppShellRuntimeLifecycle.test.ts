@@ -60,7 +60,9 @@ describe('useAppShellRuntimeLifecycle', () => {
 
     expect(initializeShellPersistence).toHaveBeenCalledTimes(1)
     expect(loadSpellcheckPreference).toHaveBeenCalledTimes(1)
-    expect(warmupSpellcheckDictionaries).toHaveBeenCalledTimes(1)
+    // The dictionary warmup is deferred to idle time so it stays off the
+    // startup critical path.
+    await vi.waitFor(() => expect(warmupSpellcheckDictionaries).toHaveBeenCalledTimes(1))
     expect(workspaceStart).toHaveBeenCalledTimes(1)
     expect(mediaQuery.addEventListener).toHaveBeenCalledWith('change', onSystemThemeChanged)
     expect(addEventListenerSpy).toHaveBeenCalledWith('mousedown', onGlobalPointerDown, true)

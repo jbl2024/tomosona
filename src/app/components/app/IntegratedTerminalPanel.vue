@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { FitAddon } from '@xterm/addon-fit'
-import { Terminal } from '@xterm/xterm'
+import type { FitAddon } from '@xterm/addon-fit'
+import type { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { ThemeColorScheme } from '../../../shared/lib/themeRegistry'
@@ -14,6 +14,22 @@ const emit = defineEmits<{ close: [] }>()
 
 type TerminalTab = { id: string; label: string; sessionId: string | null; error: string }
 type TerminalRuntime = { terminal: Terminal; fitAddon: FitAddon; resizeObserver: ResizeObserver }
+
+type XtermModules = {
+  Terminal: typeof import('@xterm/xterm').Terminal
+  FitAddon: typeof import('@xterm/addon-fit').FitAddon
+}
+
+// xterm is only needed once a terminal tab opens: loading it lazily keeps the
+// terminal emulator out of the startup bundle.
+let xtermModulesPromise: Promise<XtermModules> | null = null
+function loadXterm(): Promise<XtermModules> {
+  xtermModulesPromise ??= Promise.all([
+    import('@xterm/xterm'),
+    import('@xterm/addon-fit')
+  ]).then(([xterm, fitAddon]) => ({ Terminal: xterm.Terminal, FitAddon: fitAddon.FitAddon }))
+  return xtermModulesPromise
+}
 
 const tabs = ref<TerminalTab[]>([])
 const activeTabId = ref<string | null>(null)
@@ -123,6 +139,7 @@ async function createTerminalTab() {
     return
   }
 
+  const { Terminal, FitAddon } = await loadXterm()
   const terminal = new Terminal({
     ...props.preferences,
     convertEol: true,

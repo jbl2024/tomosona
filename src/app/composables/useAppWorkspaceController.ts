@@ -12,12 +12,6 @@ import { toWorkspaceRelativePath } from '../../domains/explorer/lib/workspacePat
  *   navigation concerns.
  */
 
-type WorkspaceChildEntry = {
-  path: string
-  is_dir: boolean
-  is_markdown: boolean
-}
-
 /**
  * Shell state and persistence owned by the workspace controller.
  *
@@ -44,8 +38,8 @@ export type AppWorkspaceFsPort = {
   initDb: () => Promise<void>
   readFileMetadata: (path: string) => Promise<FileMetadata>
   pathExists: (path: string) => Promise<boolean>
-  listChildren: (path: string) => Promise<WorkspaceChildEntry[]>
   listMarkdownFiles: () => Promise<string[]>
+  listWorkspaceFiles: () => Promise<string[]>
   createEntry: (parentPath: string, name: string, kind: 'file' | 'folder', conflict: 'fail' | 'rename') => Promise<string>
   writeTextFile: (path: string, content: string) => Promise<void>
 }
@@ -90,7 +84,6 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
   const loadingAllFiles = ref(false)
   const activeFileMetadata = ref<FileMetadata | null>(null)
   let activeFileMetadataRequestToken = 0
-  const internalDirNames = new Set(['.tomosona', '.tomosona-trash'])
 
   /** Converts an absolute workspace path into a path relative to the current workspace root. */
   function toRelativePath(path: string): string {
@@ -182,40 +175,17 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
     }
   }
 
-  /** Traverses the workspace tree and caches every file path for shell features. */
+  /**
+   * Caches every workspace file path for shell features. The backend walks the
+   * tree recursively in one call (applying the same ignore rules as the
+   * explorer), so this is a single IPC instead of one per directory.
+   */
   async function loadAllFiles() {
     if (!workspaceShellPort.workingFolderPath.value || loadingAllFiles.value) return
     loadingAllFiles.value = true
 
     try {
-      const files: string[] = []
-      const queue: string[] = [workspaceShellPort.workingFolderPath.value]
-      const queuedDirs = new Set<string>([
-        workspaceDocumentPort.normalizePathKey(workspaceShellPort.workingFolderPath.value)
-      ])
-
-      while (queue.length > 0) {
-        const dir = queue.shift()
-        if (!dir) continue
-        const children = await workspaceFsPort.listChildren(dir)
-        for (const child of children) {
-          if (child.is_dir) {
-            const dirName = child.path.split('/').filter(Boolean).pop()?.trim() ?? ''
-            if (internalDirNames.has(dirName)) {
-              continue
-            }
-            const childKey = workspaceDocumentPort.normalizePathKey(child.path)
-            if (queuedDirs.has(childKey)) {
-              continue
-            }
-            queuedDirs.add(childKey)
-            queue.push(child.path)
-            continue
-          }
-          files.push(child.path)
-        }
-      }
-
+      const files = await workspaceFsPort.listWorkspaceFiles()
       allWorkspaceFiles.value = files.sort((left, right) => left.localeCompare(right))
     } catch (err) {
       workspaceShellPort.errorMessage.value = err instanceof Error ? err.message : 'Could not load file list.'
@@ -372,9 +342,10 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
       const canonical = await workspaceFsPort.setWorkingFolder(path)
       workspaceShellPort.setWorkspacePath(canonical)
       workspaceShellPort.indexingState.value = 'indexing'
-      await workspaceFsPort.initDb()
       resetWorkspaceState()
-      await loadAllFiles()
+      // DB schema setup and the file listing are independent once the backend
+      // workspace is set; running them together shortens the workspace-open path.
+      await Promise.all([workspaceFsPort.initDb(), loadAllFiles()])
       window.localStorage.setItem(workspaceShellPort.storageKey, canonical)
       return canonical
     } catch (err) {

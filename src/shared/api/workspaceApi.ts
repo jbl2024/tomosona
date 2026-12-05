@@ -46,6 +46,15 @@ export async function listMarkdownFiles(): Promise<string[]> {
   return await invoke('list_markdown_files')
 }
 
+/**
+ * Lists every file under the active workspace in a single backend call.
+ * The backend applies the same ignore rules as `list_children`, so one IPC
+ * replaces the previous per-directory walk.
+ */
+export async function listWorkspaceFiles(): Promise<string[]> {
+  return await invoke('list_workspace_files')
+}
+
 /** Returns `true` when a workspace path exists. */
 export async function pathExists(path: string): Promise<boolean> {
   return await invoke('path_exists', { path })

@@ -1,23 +1,6 @@
 <script setup lang="ts">
-import { basicSetup } from 'codemirror'
-import { indentWithTab } from '@codemirror/commands'
-import { EditorState } from '@codemirror/state'
-import { EditorView, keymap } from '@codemirror/view'
-import { StreamLanguage } from '@codemirror/language'
-import { search, openSearchPanel } from '@codemirror/search'
-import { css } from '@codemirror/lang-css'
-import { html } from '@codemirror/lang-html'
-import { javascript } from '@codemirror/lang-javascript'
-import { json } from '@codemirror/lang-json'
-import { markdown } from '@codemirror/lang-markdown'
-import { python } from '@codemirror/lang-python'
-import { rust } from '@codemirror/lang-rust'
-import { sql } from '@codemirror/lang-sql'
-import { xml } from '@codemirror/lang-xml'
-import { yaml } from '@codemirror/lang-yaml'
-import { toml } from '@codemirror/legacy-modes/mode/toml'
-import { shell } from '@codemirror/legacy-modes/mode/shell'
-import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile'
+import type { Extension } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { resolveSourceCursorExtensions, type SourceCursorStyle } from './sourceEditorCursor'
 
@@ -44,6 +27,76 @@ const rootEl = ref<HTMLDivElement | null>(null)
 const editorView = shallowRef<EditorView | null>(null)
 let suppressDocChange = false
 
+/** CodeMirror runtime pieces, loaded on first mount of the source editor. */
+type CodeMirrorRuntime = {
+  basicSetup: typeof import('codemirror').basicSetup
+  indentWithTab: typeof import('@codemirror/commands').indentWithTab
+  EditorState: typeof import('@codemirror/state').EditorState
+  view: typeof import('@codemirror/view')
+  StreamLanguage: typeof import('@codemirror/language').StreamLanguage
+  search: typeof import('@codemirror/search').search
+  openSearchPanel: typeof import('@codemirror/search').openSearchPanel
+  languageExtensionFor: (label: string) => Extension
+}
+
+let cmRuntime: CodeMirrorRuntime | null = null
+let cmRuntimePromise: Promise<CodeMirrorRuntime> | null = null
+
+// CodeMirror and its language packs load on first source-editor mount so the
+// whole editor stack stays out of the startup bundle.
+function loadCodeMirror(): Promise<CodeMirrorRuntime> {
+  cmRuntimePromise ??= Promise.all([
+    import('codemirror'),
+    import('@codemirror/commands'),
+    import('@codemirror/state'),
+    import('@codemirror/view'),
+    import('@codemirror/language'),
+    import('@codemirror/search'),
+    import('@codemirror/lang-css'),
+    import('@codemirror/lang-html'),
+    import('@codemirror/lang-javascript'),
+    import('@codemirror/lang-json'),
+    import('@codemirror/lang-markdown'),
+    import('@codemirror/lang-python'),
+    import('@codemirror/lang-rust'),
+    import('@codemirror/lang-sql'),
+    import('@codemirror/lang-xml'),
+    import('@codemirror/lang-yaml'),
+    import('@codemirror/legacy-modes/mode/toml'),
+    import('@codemirror/legacy-modes/mode/shell'),
+    import('@codemirror/legacy-modes/mode/dockerfile')
+  ]).then(([codemirror, commands, state, view, language, searchModule, css, html, javascript, json, markdown, python, rust, sql, xml, yaml, toml, shell, dockerFile]) => ({
+    basicSetup: codemirror.basicSetup,
+    indentWithTab: commands.indentWithTab,
+    EditorState: state.EditorState,
+    view,
+    StreamLanguage: language.StreamLanguage,
+    search: searchModule.search,
+    openSearchPanel: searchModule.openSearchPanel,
+    languageExtensionFor: (label: string): Extension => {
+      const normalized = label.trim().toLowerCase()
+      switch (normalized) {
+        case 'md': case 'markdown': return markdown.markdown()
+        case 'js': case 'mjs': case 'cjs': case 'ts': case 'tsx': case 'jsx':
+        case 'typescript': case 'javascript': return javascript.javascript({ typescript: ['ts', 'tsx', 'typescript'].includes(normalized), jsx: ['jsx', 'tsx'].includes(normalized) })
+        case 'json': case 'jsonc': return json.json()
+        case 'html': case 'htm': case 'vue': return html.html()
+        case 'css': case 'scss': case 'less': return css.css()
+        case 'xml': case 'svg': return xml.xml()
+        case 'yaml': case 'yml': return yaml.yaml()
+        case 'toml': return language.StreamLanguage.define(toml.toml)
+        case 'sh': case 'bash': case 'zsh': case 'fish': return language.StreamLanguage.define(shell.shell)
+        case 'dockerfile': return language.StreamLanguage.define(dockerFile.dockerFile)
+        case 'py': case 'python': return python.python()
+        case 'rs': case 'rust': return rust.rust()
+        case 'sql': return sql.sql()
+        default: return []
+      }
+    }
+  }))
+  return cmRuntimePromise
+}
+
 function emitScrollPosition() {
   const view = editorView.value
   if (!view) return
@@ -55,26 +108,26 @@ const editorClass = computed(() => ({
   'tomosona-source-editor--readonly': Boolean(props.readOnly)
 }))
 
-function buildState(value: string) {
-  return EditorState.create({
+function buildState(cm: CodeMirrorRuntime, value: string) {
+  return cm.EditorState.create({
     doc: value,
     extensions: [
-      basicSetup,
-      search(),
-      languageExtensionFor(props.languageLabel),
-      resolveSourceCursorExtensions(props.cursorStyle, props.cursorBlink),
-      props.wordWrap !== false ? EditorView.lineWrapping : [],
-      EditorView.editable.of(!props.readOnly),
-      EditorView.domEventHandlers({
+      cm.basicSetup,
+      cm.search(),
+      cm.languageExtensionFor(props.languageLabel),
+      resolveSourceCursorExtensions(cm.view, props.cursorStyle, props.cursorBlink),
+      props.wordWrap !== false ? cm.view.EditorView.lineWrapping : [],
+      cm.view.EditorView.editable.of(!props.readOnly),
+      cm.view.EditorView.domEventHandlers({
         focus: () => emit('focus'),
         blur: () => emit('blur')
       }),
-      EditorView.updateListener.of((update) => {
+      cm.view.EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
         if (suppressDocChange) return
         emit('update:modelValue', update.state.doc.toString())
       }),
-      keymap.of([indentWithTab])
+      cm.view.keymap.of([cm.indentWithTab])
     ]
   })
 }
@@ -82,35 +135,15 @@ function buildState(value: string) {
 /** Replaces the CodeMirror state (extensions, language) while keeping the document and scroll position. */
 function rebuildState() {
   const view = editorView.value
-  if (!view) return
+  const cm = cmRuntime
+  if (!view || !cm) return
   const scrollTop = view.scrollDOM.scrollTop
   const scrollLeft = view.scrollDOM.scrollLeft
-  view.setState(buildState(view.state.doc.toString()))
+  view.setState(buildState(cm, view.state.doc.toString()))
   requestAnimationFrame(() => {
     view.scrollDOM.scrollTop = scrollTop
     view.scrollDOM.scrollLeft = scrollLeft
   })
-}
-
-function languageExtensionFor(label: string) {
-  const normalized = label.trim().toLowerCase()
-  switch (normalized) {
-    case 'md': case 'markdown': return markdown()
-    case 'js': case 'mjs': case 'cjs': case 'ts': case 'tsx': case 'jsx':
-    case 'typescript': case 'javascript': return javascript({ typescript: ['ts', 'tsx', 'typescript'].includes(normalized), jsx: ['jsx', 'tsx'].includes(normalized) })
-    case 'json': case 'jsonc': return json()
-    case 'html': case 'htm': case 'vue': return html()
-    case 'css': case 'scss': case 'less': return css()
-    case 'xml': case 'svg': return xml()
-    case 'yaml': case 'yml': return yaml()
-    case 'toml': return StreamLanguage.define(toml)
-    case 'sh': case 'bash': case 'zsh': case 'fish': return StreamLanguage.define(shell)
-    case 'dockerfile': return StreamLanguage.define(dockerFile)
-    case 'py': case 'python': return python()
-    case 'rs': case 'rust': return rust()
-    case 'sql': return sql()
-    default: return []
-  }
 }
 
 function syncFromProp(value: string) {
@@ -141,18 +174,24 @@ function restoreScrollPosition() {
 
 function openSearch() {
   const view = editorView.value
-  if (view) openSearchPanel(view)
+  if (view && cmRuntime) cmRuntime.openSearchPanel(view)
 }
 
 onMounted(() => {
-  if (!rootEl.value) return
-  editorView.value = new EditorView({
-    state: buildState(props.modelValue),
+  void initEditor()
+})
+
+async function initEditor() {
+  const cm = await loadCodeMirror()
+  cmRuntime = cm
+  if (!rootEl.value || editorView.value) return
+  editorView.value = new cm.view.EditorView({
+    state: buildState(cm, props.modelValue),
     parent: rootEl.value
   })
   editorView.value.scrollDOM.addEventListener('scroll', emitScrollPosition)
   requestAnimationFrame(restoreScrollPosition)
-})
+}
 
 watch(
   () => props.modelValue,

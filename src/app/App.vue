@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import EditorPaneGrid, { type EditorPaneGridExposed } from './components/panes/EditorPaneGrid.vue'
 import AppShellChromeSurface, { type AppShellChromeSurfaceExposed } from './components/app/AppShellChromeSurface.vue'
 import AppShellWorkspaceSurface, { type AppShellWorkspaceSurfaceExposed } from './components/app/AppShellWorkspaceSurface.vue'
@@ -9,13 +9,16 @@ import PagePasswordDialog from '../shared/components/ui/PagePasswordDialog.vue'
 import { usePagePasswordPrompt } from '../shared/composables/usePagePasswordPrompt'
 import { pageProtectionStatus } from '../shared/api/pageProtectionApi'
 import { usePageProtectionActions } from './composables/usePageProtectionActions'
-import IntegratedTerminalPanel from './components/app/IntegratedTerminalPanel.vue'
+// Loaded on first terminal open: keeps the xterm emulator out of the startup bundle.
+type IntegratedTerminalPanelExposed = { focus: () => void }
+const IntegratedTerminalPanel = defineAsyncComponent(() => import('./components/app/IntegratedTerminalPanel.vue'))
 import { useDocumentHistory } from '../domains/editor/composables/useDocumentHistory'
 import {
   clearWorkingFolder,
   createEntry,
   listChildren,
   listMarkdownFiles,
+  listWorkspaceFiles,
   pathExists,
   readFileMetadata,
   readTextFile,
@@ -237,7 +240,7 @@ const isMacOs = typeof navigator !== 'undefined' && /(Mac|iPhone|iPad|iPod)/i.te
 
 const quickOpenVisible = ref(false)
 const terminalVisible = ref(false)
-const terminalPanel = ref<InstanceType<typeof IntegratedTerminalPanel> | null>(null)
+const terminalPanel = ref<IntegratedTerminalPanelExposed | null>(null)
 const quickOpenQuery = ref('')
 const quickOpenActiveIndex = ref(0)
 const themePickerVisible = ref(false)
@@ -385,8 +388,8 @@ const workspaceControllerFsPort = {
   initDb,
   readFileMetadata,
   pathExists,
-  listChildren,
   listMarkdownFiles,
+  listWorkspaceFiles,
   createEntry,
   writeTextFile
 }

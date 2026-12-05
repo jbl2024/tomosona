@@ -579,6 +579,50 @@ fn collect_markdown_files_recursive(
     Ok(())
 }
 
+fn collect_files_recursive(
+    canonical_root: &Path,
+    dir: &Path,
+    out: &mut Vec<String>,
+    matcher: Option<&Gitignore>,
+) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        let is_symlink = file_type.is_symlink();
+        let is_dir = entry_is_dir(&file_type, &path);
+
+        if is_dir {
+            if should_skip_dir(canonical_root, matcher, &path, true, is_symlink) {
+                continue;
+            }
+            collect_files_recursive(canonical_root, &path, out, matcher)?;
+            continue;
+        }
+
+        if should_skip_non_dir_file(canonical_root, matcher, &path, is_symlink) {
+            continue;
+        }
+
+        out.push(path.to_string_lossy().to_string());
+    }
+
+    Ok(())
+}
+
+/// Lists every file under the active workspace root in one recursive walk.
+/// Applies the same skip rules as `list_children` (internal dirs, dotfiles,
+/// ignore files), so the frontend gets the full file list in a single IPC.
+#[tauri::command]
+pub fn list_workspace_files() -> Result<Vec<String>> {
+    let root_canonical = active_workspace_root()?;
+    let mut out = Vec::new();
+    let matcher = build_ignore_matcher(&root_canonical);
+    collect_files_recursive(&root_canonical, &root_canonical, &mut out, matcher.as_ref())?;
+    out.sort_by_key(|path| path.to_ascii_lowercase());
+    Ok(out)
+}
+
 #[tauri::command]
 pub fn select_working_folder(app_handle: tauri::AppHandle) -> Result<Option<String>> {
     let Some(path) = FileDialog::new().pick_folder() else {

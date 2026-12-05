@@ -30,22 +30,12 @@ function createController() {
     updated_at_ms: 20
   }))
   const pathExists = vi.fn(async (path: string) => path === '/vault/journal/2026/03/2026-03-06.md')
-  const listChildren = vi.fn(async (path: string) => {
-    if (path === '/vault') {
-      return [
-        { path: '/vault/notes', is_dir: true, is_markdown: false },
-        { path: '/vault/root.md', is_dir: false, is_markdown: true },
-        { path: '/vault/cover.png', is_dir: false, is_markdown: false }
-      ]
-    }
-    if (path === '/vault/notes') {
-      return [
-        { path: '/vault/notes/a.md', is_dir: false, is_markdown: true },
-        { path: '/vault/notes/photo.png', is_dir: false, is_markdown: false }
-      ]
-    }
-    return []
-  })
+  const listWorkspaceFiles = vi.fn(async () => [
+    '/vault/root.md',
+    '/vault/cover.png',
+    '/vault/notes/a.md',
+    '/vault/notes/photo.png'
+  ])
   const listMarkdownFiles = vi.fn(async () => ['notes/a.md', 'journal/2026/03/2026-03-06.md'])
   const readPropertyTypeSchema = vi.fn(async () => ({ mood: 'text' }))
   const writePropertyTypeSchema = vi.fn(async () => {})
@@ -77,8 +67,8 @@ function createController() {
       initDb,
       readFileMetadata,
       pathExists,
-      listChildren,
       listMarkdownFiles,
+      listWorkspaceFiles,
       createEntry,
       writeTextFile
     },
@@ -110,8 +100,8 @@ function createController() {
     initDb,
     readFileMetadata,
     pathExists,
-    listChildren,
     listMarkdownFiles,
+    listWorkspaceFiles,
     readPropertyTypeSchema,
     writePropertyTypeSchema,
     createEntry,
@@ -127,11 +117,12 @@ describe('useAppWorkspaceController', () => {
     window.localStorage.clear()
   })
 
-  it('loads every file from the workspace tree', async () => {
-    const { controller } = createController()
+  it('loads every file from the workspace in a single backend call, sorted', async () => {
+    const { controller, listWorkspaceFiles } = createController()
 
     await controller.loadAllFiles()
 
+    expect(listWorkspaceFiles).toHaveBeenCalledTimes(1)
     expect(controller.allWorkspaceFiles.value).toEqual([
       '/vault/cover.png',
       '/vault/notes/a.md',
@@ -140,39 +131,14 @@ describe('useAppWorkspaceController', () => {
     ])
   })
 
-  it('skips internal application directories while scanning workspace files', async () => {
-    const { controller, listChildren } = createController()
-    listChildren.mockImplementation(async (path: string) => {
-      if (path === '/vault') {
-        return [
-          { path: '/vault/.tomosona', is_dir: true, is_markdown: false },
-          { path: '/vault/.tomosona-trash', is_dir: true, is_markdown: false },
-          { path: '/vault/notes', is_dir: true, is_markdown: false },
-          { path: '/vault/root.md', is_dir: false, is_markdown: true },
-          { path: '/vault/cover.png', is_dir: false, is_markdown: false }
-        ]
-      }
-      if (path === '/vault/notes') {
-        return [
-          { path: '/vault/notes/a.md', is_dir: false, is_markdown: true },
-          { path: '/vault/notes/photo.png', is_dir: false, is_markdown: false }
-        ]
-      }
-      throw new Error(`unexpected path: ${path}`)
-    })
+  it('reports a user-safe error when the file listing fails', async () => {
+    const { controller, listWorkspaceFiles, errorMessage } = createController()
+    listWorkspaceFiles.mockRejectedValueOnce(new Error('io failed'))
 
     await controller.loadAllFiles()
 
-    expect(listChildren).toHaveBeenCalledWith('/vault')
-    expect(listChildren).toHaveBeenCalledWith('/vault/notes')
-    expect(listChildren).not.toHaveBeenCalledWith('/vault/.tomosona')
-    expect(listChildren).not.toHaveBeenCalledWith('/vault/.tomosona-trash')
-    expect(controller.allWorkspaceFiles.value).toEqual([
-      '/vault/cover.png',
-      '/vault/notes/a.md',
-      '/vault/notes/photo.png',
-      '/vault/root.md'
-    ])
+    expect(errorMessage.value).toBe('io failed')
+    expect(controller.loadingAllFiles.value).toBe(false)
   })
 
   it('creates and opens a missing daily note', async () => {
