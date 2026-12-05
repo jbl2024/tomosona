@@ -61,8 +61,8 @@ This file defines repository-wide agent behavior for `tomosona`.
 ## Verification
 - Run relevant checks after meaningful changes when feasible.
 - Backend changes: run `cargo check` in `src-tauri`.
-- Frontend changes: run `make test-front` (runs the full Vitest suite).
-- During frontend work, target only the touched tests with `npx vitest run <file...>`; run `make test-front` before considering the change set done.
+- Frontend targeted tests while iterating: `npx vitest run <file...>` from the repo root (fast).
+- Frontend full suite before considering a change set done: `make test-front` (alias for `npm run test`, i.e. `vitest run` over all `src/**/*.test.ts`). It runs for ~40s+, so give the command a long timeout or run it as a background process; a short one-shot shell timeout kills it mid-run and reports nothing.
 - If checks are not run, state that clearly.
 
 ## Testing Standards

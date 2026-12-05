@@ -54,8 +54,15 @@ useTextareaBlockCursor({
 const currentTemplateId = computed(() => resolveMermaidTemplateId(code.value))
 const templateItems = computed(() => toMermaidTemplateItems(MERMAID_TEMPLATES))
 const INDENT = '  '
+// mermaid.render is expensive, so code edits are debounced before re-rendering.
+const RENDER_DEBOUNCE_MS = 300
+// Diagrams render slightly before entering the viewport so scrolling stays fluid.
+const VIEWPORT_ROOT_MARGIN = '400px 0px'
 let renderRequestId = 0
 let renderCount = 0
+const isNearViewport = ref(false)
+let viewportObserver: IntersectionObserver | null = null
+let renderDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
 type MermaidRuntimeState = {
   initialized: boolean
@@ -399,9 +406,35 @@ function consumeAutoEdit() {
   props.updateAttributes({ autoEdit: false })
 }
 
+function scheduleRender() {
+  if (renderDebounceTimer) clearTimeout(renderDebounceTimer)
+  renderDebounceTimer = setTimeout(() => {
+    renderDebounceTimer = null
+    void renderPreview()
+  }, RENDER_DEBOUNCE_MS)
+}
+
+function observeViewport(target: Element) {
+  if (typeof IntersectionObserver === 'undefined') {
+    // Fallback when the API is unavailable (e.g. test DOM): render immediately.
+    isNearViewport.value = true
+    void renderPreview()
+    return
+  }
+  viewportObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      isNearViewport.value = entry.isIntersecting
+    }
+    if (isNearViewport.value) void renderPreview()
+  }, { root: null, rootMargin: VIEWPORT_ROOT_MARGIN, threshold: 0 })
+  viewportObserver.observe(target)
+}
+
 async function renderPreview() {
   const target = previewEl.value
   if (!target) return
+  // Lazy rendering: offscreen diagrams skip the expensive mermaid.render until they approach the viewport.
+  if (!isNearViewport.value) return
   const requestId = ++renderRequestId
   const value = code.value.trim()
   if (!value) {
@@ -479,12 +512,24 @@ onMounted(() => {
     fonts.addEventListener('loadingerror', fontsReadyHandler)
   }
   consumeAutoEdit()
-  void renderPreview()
+  const viewportTarget = previewEl.value?.closest('[data-node-view-wrapper]') ?? previewEl.value
+  if (viewportTarget) {
+    observeViewport(viewportTarget)
+  } else {
+    isNearViewport.value = true
+    void renderPreview()
+  }
 })
 
 onBeforeUnmount(() => {
   themeObserver?.disconnect()
   themeObserver = null
+  viewportObserver?.disconnect()
+  viewportObserver = null
+  if (renderDebounceTimer) {
+    clearTimeout(renderDebounceTimer)
+    renderDebounceTimer = null
+  }
   const fonts = documentFonts()
   if (fonts?.removeEventListener && fontsReadyHandler) {
     fonts.removeEventListener('loadingdone', fontsReadyHandler)
@@ -494,7 +539,7 @@ onBeforeUnmount(() => {
 })
 
 watch(code, () => {
-  void nextTick().then(renderPreview)
+  scheduleRender()
 })
 
 watch(() => props.node.attrs.autoEdit, () => {

@@ -52,6 +52,58 @@ async function flush() {
   await nextTick()
 }
 
+async function waitForRenderDebounce() {
+  // MermaidNodeView debounces code-change re-renders by 300ms.
+  await new Promise<void>((resolve) => setTimeout(resolve, 350))
+}
+
+class MockIntersectionObserver {
+  static instances: MockIntersectionObserver[] = []
+  static initialIntersecting = true
+
+  private callback: IntersectionObserverCallback
+  private elements = new Set<Element>()
+  private intersecting: boolean
+  readonly options?: IntersectionObserverInit
+
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.callback = callback
+    this.options = options
+    this.intersecting = MockIntersectionObserver.initialIntersecting
+    MockIntersectionObserver.instances.push(this)
+  }
+
+  observe(element: Element) {
+    this.elements.add(element)
+    queueMicrotask(() => this.deliver())
+  }
+
+  unobserve(element: Element) {
+    this.elements.delete(element)
+  }
+
+  disconnect() {
+    this.elements.clear()
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return []
+  }
+
+  trigger(intersecting: boolean) {
+    this.intersecting = intersecting
+    this.deliver()
+  }
+
+  private deliver() {
+    const entries = Array.from(this.elements).map((target) => ({
+      isIntersecting: this.intersecting,
+      target
+    })) as IntersectionObserverEntry[]
+    this.callback(entries, this as unknown as IntersectionObserver)
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
@@ -146,9 +198,12 @@ describe('MermaidNodeView', () => {
     }))
     beginHeavyRender.mockImplementation(() => `token-${beginHeavyRender.mock.calls.length + 1}`)
     ;(window as typeof window & { __tomosonaMermaidRuntime?: unknown }).__tomosonaMermaidRuntime = undefined
+    MockIntersectionObserver.instances = []
+    MockIntersectionObserver.initialIntersecting = true
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     if (originalFonts) {
       Object.defineProperty(document, 'fonts', originalFonts)
     } else {
@@ -439,6 +494,7 @@ describe('MermaidNodeView', () => {
     await flush()
 
     harness.code.value = 'sequenceDiagram\n  A->>B: Ping'
+    await waitForRenderDebounce()
     await flush()
 
     pending.shift()?.({ svg: '<svg data-version="old"></svg>' })
@@ -498,6 +554,88 @@ describe('MermaidNodeView', () => {
     await flush()
 
     expect(openPreview).not.toHaveBeenCalled()
+
+    harness.app.unmount()
+  })
+
+  it('does not render while offscreen and renders once it approaches the viewport', async () => {
+    MockIntersectionObserver.initialIntersecting = false
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const harness = mountHarness({ initialCode: 'flowchart TD\n  A --> B' })
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(0)
+    expect(harness.root.querySelector('.tomosona-mermaid-preview svg')).toBeFalsy()
+
+    const observer = MockIntersectionObserver.instances[0]
+    expect(observer).toBeTruthy()
+    expect(observer.options?.rootMargin).toBe('400px 0px')
+
+    observer.trigger(true)
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+    expect(harness.root.querySelector('.tomosona-mermaid-preview svg')).toBeTruthy()
+
+    harness.app.unmount()
+  })
+
+  it('keeps the rendered svg when scrolling back out of the viewport', async () => {
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const harness = mountHarness({ initialCode: 'flowchart TD\n  A --> B' })
+    await flush()
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+
+    MockIntersectionObserver.instances[0].trigger(false)
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+    expect(harness.root.querySelector('.tomosona-mermaid-preview svg')).toBeTruthy()
+
+    harness.app.unmount()
+  })
+
+  it('debounces rapid code changes into a single re-render with the latest code', async () => {
+    const harness = mountHarness({ initialCode: 'flowchart TD\n  A --> B' })
+    await flush()
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+
+    harness.code.value = 'flowchart TD\n  A --> B\n  B --> C'
+    harness.code.value = 'flowchart TD\n  A --> B\n  B --> C\n  C --> D'
+    harness.code.value = 'sequenceDiagram\n  A->>B: Ping'
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+
+    await waitForRenderDebounce()
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(2)
+    expect(mermaidRender.mock.calls[1][1]).toBe('sequenceDiagram\n  A->>B: Ping')
+
+    harness.app.unmount()
+  })
+
+  it('skips debounced re-render while offscreen and renders on viewport entry', async () => {
+    MockIntersectionObserver.initialIntersecting = false
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const harness = mountHarness({ initialCode: 'flowchart TD\n  A --> B' })
+    await flush()
+    expect(mermaidRender).toHaveBeenCalledTimes(0)
+
+    harness.code.value = 'sequenceDiagram\n  A->>B: Ping'
+    await waitForRenderDebounce()
+    await flush()
+    expect(mermaidRender).toHaveBeenCalledTimes(0)
+
+    MockIntersectionObserver.instances[0].trigger(true)
+    await flush()
+
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+    expect(mermaidRender.mock.calls[0][1]).toBe('sequenceDiagram\n  A->>B: Ping')
 
     harness.app.unmount()
   })
