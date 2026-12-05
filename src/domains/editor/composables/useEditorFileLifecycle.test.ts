@@ -68,6 +68,7 @@ type UseEditorFileLifecycleOverrides = {
   hasPendingHeavyRender?: HasPendingHeavyRender
   captureHeavyRenderEpoch?: CaptureHeavyRenderEpoch
   minLargeDocOverlayVisibleMs?: number
+  largeDocOverlayDelayMs?: number
   heavyRenderIdleTimeoutMs?: number
   heavyRenderIdleSettleMs?: number
   heavyOverlayDelayMs?: number
@@ -184,6 +185,7 @@ function createOptions(overrides: UseEditorFileLifecycleOverrides = {}) {
       hasPendingHeavyRender: overrides.hasPendingHeavyRender,
       captureHeavyRenderEpoch: overrides.captureHeavyRenderEpoch,
       minLargeDocOverlayVisibleMs: overrides.minLargeDocOverlayVisibleMs,
+      largeDocOverlayDelayMs: overrides.largeDocOverlayDelayMs,
       heavyRenderIdleTimeoutMs: overrides.heavyRenderIdleTimeoutMs,
       heavyRenderIdleSettleMs: overrides.heavyRenderIdleSettleMs,
       heavyOverlayDelayMs: overrides.heavyOverlayDelayMs,
@@ -411,7 +413,8 @@ describe('useEditorFileLifecycle', () => {
 
     const lifecycle = useEditorFileLifecycle({
       ...options,
-      minLargeDocOverlayVisibleMs: 1_000
+      minLargeDocOverlayVisibleMs: 1_000,
+      largeDocOverlayDelayMs: 0
     })
     const loadPromise = lifecycle.loadCurrentFile('a.md', { requestId: 1 })
 
@@ -432,7 +435,8 @@ describe('useEditorFileLifecycle', () => {
     const mediumDoc = 'x'.repeat(42_428)
     const { options } = createOptions({
       ioPort: { openFile: vi.fn(async () => mediumDoc) } as Partial<EditorFileLifecycleIoPort>,
-      uiPort: { largeDocThreshold: 40_000 } as Partial<EditorFileLifecycleUiPort>
+      uiPort: { largeDocThreshold: 40_000 } as Partial<EditorFileLifecycleUiPort>,
+      largeDocOverlayDelayMs: 0
     })
 
     const lifecycle = useEditorFileLifecycle(options)
@@ -447,6 +451,57 @@ describe('useEditorFileLifecycle', () => {
     vi.useRealTimers()
   })
 
+  it('never shows the loading overlay when the load finishes within the overlay delay', async () => {
+    vi.useFakeTimers()
+    const largeDoc = 'x'.repeat(60_000)
+    const { options } = createOptions({
+      ioPort: { openFile: vi.fn(async () => largeDoc) } as Partial<EditorFileLifecycleIoPort>,
+      uiPort: { largeDocThreshold: 50_000 } as Partial<EditorFileLifecycleUiPort>
+    })
+    // Default largeDocOverlayDelayMs is 2s.
+    const lifecycle = useEditorFileLifecycle(options)
+
+    const loadPromise = lifecycle.loadCurrentFile('a.md', { requestId: 1 })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(options.uiPort.ui.isLoadingLargeDocument.value).toBe(false)
+
+    await vi.runAllTimersAsync()
+    await loadPromise
+    expect(options.uiPort.ui.isLoadingLargeDocument.value).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('shows the loading overlay once the load exceeds the overlay delay', async () => {
+    vi.useFakeTimers()
+    const waitDeferred = deferred<boolean>()
+    const waitForHeavyRenderIdle = vi.fn(() => waitDeferred.promise)
+    const hasPendingHeavyRender = vi.fn(() => true)
+    const heavyDoc = `${'x'.repeat(60_000)}\n\n\`\`\`mermaid\nflowchart TD\nA --> B\n\`\`\``
+    const { options } = createOptions({
+      ioPort: { openFile: vi.fn(async () => heavyDoc) } as Partial<EditorFileLifecycleIoPort>,
+      uiPort: { largeDocThreshold: 40_000 } as Partial<EditorFileLifecycleUiPort>,
+      waitForHeavyRenderIdle,
+      hasPendingHeavyRender,
+      minLargeDocOverlayVisibleMs: 0,
+      largeDocOverlayDelayMs: 2_000
+    })
+    const lifecycle = useEditorFileLifecycle(options)
+
+    const loadPromise = lifecycle.loadCurrentFile('a.md', { requestId: 1 })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(options.uiPort.ui.isLoadingLargeDocument.value).toBe(false)
+
+    // Cross the 2s delay while the heavy-render wait is still pending.
+    await vi.advanceTimersByTimeAsync(1_700)
+    expect(options.uiPort.ui.isLoadingLargeDocument.value).toBe(true)
+
+    waitDeferred.resolve(true)
+    await vi.runAllTimersAsync()
+    await loadPromise
+    expect(options.uiPort.ui.isLoadingLargeDocument.value).toBe(false)
+    vi.useRealTimers()
+  })
+
   it('waits for heavy async render idle before hiding large-doc overlay', async () => {
     vi.useFakeTimers()
     const waitDeferred = deferred<boolean>()
@@ -456,7 +511,8 @@ describe('useEditorFileLifecycle', () => {
       ioPort: { openFile: vi.fn(async () => heavyDoc) } as Partial<EditorFileLifecycleIoPort>,
       uiPort: { largeDocThreshold: 40_000 } as Partial<EditorFileLifecycleUiPort>,
       waitForHeavyRenderIdle,
-      minLargeDocOverlayVisibleMs: 0
+      minLargeDocOverlayVisibleMs: 0,
+      largeDocOverlayDelayMs: 0
     })
     const lifecycle = useEditorFileLifecycle(options)
 
@@ -483,7 +539,8 @@ describe('useEditorFileLifecycle', () => {
       ioPort: { openFile: vi.fn(async () => heavyDoc) } as Partial<EditorFileLifecycleIoPort>,
       uiPort: { largeDocThreshold: 40_000 } as Partial<EditorFileLifecycleUiPort>,
       waitForHeavyRenderIdle,
-      minLargeDocOverlayVisibleMs: 0
+      minLargeDocOverlayVisibleMs: 0,
+      largeDocOverlayDelayMs: 0
     })
     const lifecycle = useEditorFileLifecycle(options)
 
@@ -531,7 +588,8 @@ describe('useEditorFileLifecycle', () => {
       uiPort: { largeDocThreshold: 200_000 } as Partial<EditorFileLifecycleUiPort>,
       waitForHeavyRenderIdle,
       hasPendingHeavyRender,
-      minLargeDocOverlayVisibleMs: 0
+      minLargeDocOverlayVisibleMs: 0,
+      largeDocOverlayDelayMs: 0
     })
     const lifecycle = useEditorFileLifecycle(options)
 
@@ -564,7 +622,8 @@ describe('useEditorFileLifecycle', () => {
       hasPendingHeavyRender,
       heavyRenderComplexityThreshold: 99,
       heavyOverlayDelayMs: 100,
-      minLargeDocOverlayVisibleMs: 0
+      minLargeDocOverlayVisibleMs: 0,
+      largeDocOverlayDelayMs: 0
     })
     const lifecycle = useEditorFileLifecycle(options)
 

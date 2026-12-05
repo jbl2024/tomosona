@@ -166,6 +166,12 @@ export type UseEditorFileLifecycleOptions = {
    */
   minLargeDocOverlayVisibleMs?: number
   /**
+   * Delay before the loading overlay may appear at all. Loads that finish
+   * within this window (default 2s) never flash the overlay; once it appears,
+   * `minLargeDocOverlayVisibleMs` still applies.
+   */
+  largeDocOverlayDelayMs?: number
+  /**
    * Timeout for optional heavy-render idle wait.
    */
   heavyRenderIdleTimeoutMs?: number
@@ -206,6 +212,7 @@ export type UseEditorFileLifecycleOptions = {
 export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
   const { sessionPort, documentPort, uiPort, ioPort, requestPort } = options
   const minLargeDocOverlayVisibleMs = options.minLargeDocOverlayVisibleMs ?? 220
+  const largeDocOverlayDelayMs = options.largeDocOverlayDelayMs ?? 2_000
   const heavyRenderIdleTimeoutMs = options.heavyRenderIdleTimeoutMs ?? 1_200
   const heavyRenderIdleSettleMs = options.heavyRenderIdleSettleMs ?? 48
   const heavyOverlayDelayMs = options.heavyOverlayDelayMs ?? 160
@@ -332,6 +339,12 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
     }
 
     let largeDocOverlayShownAt = 0
+    let overlayDelayTimer: number | null = null
+    const loadStartedAt = Date.now()
+    // The overlay only appears once the load has already taken this long, so
+    // sub-2s loads never flash it. Checked at each async stage boundary because
+    // the main thread is blocked during parse/render.
+    const overlayDelayElapsed = () => Date.now() - loadStartedAt >= largeDocOverlayDelayMs
     try {
       if (shouldReloadContent) {
         const snapshot = await readSnapshot(path)
@@ -356,7 +369,22 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         const heavyAnalysis = analyzeHeavyRenderMarkdown(body)
         const shouldShowOverlayEarly = isLargeDocument || heavyAnalysis.complexityScore >= heavyRenderComplexityThreshold
 
-        if (shouldShowOverlayEarly) {
+        // Arm the delayed overlay: if the load is still running when the delay
+        // expires (e.g. during a long heavy-render wait), show it then. Loads
+        // that finish before the delay never flash the overlay at all.
+        if (shouldShowOverlayEarly && largeDocOverlayDelayMs > 0) {
+          overlayDelayTimer = window.setTimeout(() => {
+            overlayDelayTimer = null
+            if (typeof loadOptions?.requestId === 'number' && !requestPort.isCurrentRequest(loadOptions.requestId)) return
+            if (sessionPort.currentPath.value !== path) return
+            if (!uiPort.ui.isLoadingLargeDocument.value) {
+              largeDocOverlayShownAt = Date.now()
+              showLoadingOverlay(body, 'Loading document...', 50, true)
+            }
+          }, largeDocOverlayDelayMs)
+        }
+
+        if (shouldShowOverlayEarly && overlayDelayElapsed()) {
           largeDocOverlayShownAt = Date.now()
           showLoadingOverlay(body, 'Parsing markdown blocks...', 35, false)
           await flushUiFrame()
@@ -369,6 +397,12 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
           ? options.captureHeavyRenderEpoch()
           : 0
 
+        // A slow parse can push the load past the overlay delay; show it here,
+        // before setContent blocks the main thread again.
+        if (shouldShowOverlayEarly && !uiPort.ui.isLoadingLargeDocument.value && overlayDelayElapsed()) {
+          largeDocOverlayShownAt = Date.now()
+          showLoadingOverlay(body, 'Rendering blocks in editor...', 70, false)
+        }
         if (uiPort.ui.isLoadingLargeDocument.value) {
           uiPort.ui.loadStageLabel.value = 'Rendering blocks in editor...'
           uiPort.ui.loadProgressPercent.value = 70
@@ -408,7 +442,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
           if (typeof loadOptions?.requestId === 'number' && !requestPort.isCurrentRequest(loadOptions.requestId)) {
             return
           }
-          if (options.hasPendingHeavyRender({ sinceSeq: heavyRenderEpoch })) {
+          if (options.hasPendingHeavyRender({ sinceSeq: heavyRenderEpoch }) && overlayDelayElapsed()) {
             largeDocOverlayShownAt = Date.now()
             showLoadingOverlay(body, 'Finalizing rich blocks...', 90, true)
             await flushUiFrame()
@@ -471,6 +505,10 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
     } catch (error) {
       sessionPort.setSaveError(path, error instanceof Error ? error.message : 'Could not read file.')
     } finally {
+      if (overlayDelayTimer !== null) {
+        window.clearTimeout(overlayDelayTimer)
+        overlayDelayTimer = null
+      }
       if (typeof loadOptions?.requestId === 'number' && !requestPort.isCurrentRequest(loadOptions.requestId)) return
       if (shouldReloadContent && largeDocOverlayShownAt > 0) {
         const elapsed = Date.now() - largeDocOverlayShownAt

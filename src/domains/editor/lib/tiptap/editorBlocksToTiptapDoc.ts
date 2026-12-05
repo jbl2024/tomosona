@@ -3,29 +3,10 @@ import type { EditorBlock } from '../markdownBlocks'
 import { normalizeCalloutKind } from '../callouts'
 import { parseWikilinkTarget } from '../wikilinks'
 import { TIPTAP_NODE_TYPES } from './types'
+import { inlineHtmlToNodesFast, normalizeMarks } from './inlineHtmlToNodes'
 
 type TiptapNode = JSONContent
 type TableAlign = 'left' | 'center' | 'right' | null
-type TiptapMark = { type: string; attrs?: Record<string, unknown> }
-
-function normalizeMarks(marks: TiptapMark[]): TiptapMark[] {
-  if (!marks.length) return []
-
-  const codeMark = marks.find((mark) => mark.type === 'code')
-  if (codeMark) return [{ type: 'code' }]
-
-  const normalized: TiptapMark[] = []
-  const seen = new Set<string>()
-
-  for (const mark of marks) {
-    const key = `${mark.type}:${JSON.stringify(mark.attrs ?? {})}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    normalized.push(mark)
-  }
-
-  return normalized
-}
 
 function marksForElement(element: HTMLElement): Array<{ type: string; attrs?: Record<string, unknown> }> {
   const out: Array<{ type: string; attrs?: Record<string, unknown> }> = []
@@ -87,6 +68,10 @@ function parseInlineNode(node: Node, inheritedMarks: Array<{ type: string; attrs
 function inlineNodesFromHtml(value: unknown): TiptapNode[] {
   const html = String(value ?? '')
   if (!html.trim()) return []
+  // The markdown renderer only emits a small tag subset, so most loads skip
+  // the DOM parse entirely; anything else falls back to the DOM path below.
+  const fast = inlineHtmlToNodesFast(html)
+  if (fast) return fast
   const root = document.createElement('div')
   root.innerHTML = html
   const out: TiptapNode[] = []
