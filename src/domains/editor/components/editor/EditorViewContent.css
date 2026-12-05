@@ -197,6 +197,23 @@
   text-decoration: none;
 }
 
+/* Empty source lines remain editable, but do not add full paragraph spacing.
+   Use node decorations so inline cursor widgets cannot change this geometry.
+   Nested paragraphs (lists, tables and quotes) keep their own layout. */
+.editor-holder .ProseMirror > p.is-empty {
+  margin: 0;
+  line-height: 1;
+}
+
+/* The blank line already separates these blocks; avoid stacking title margins. */
+.editor-holder .ProseMirror > :is(h1, h2, h3, h4, h5, h6):has(+ p.is-empty) {
+  margin-bottom: 0.25rem;
+}
+
+.editor-holder .ProseMirror > p.is-empty + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.5rem;
+}
+
 .editor-holder .ProseMirror :not(pre) > code {
   border-radius: 0.34rem;
   padding: 0.06rem 0.38rem;

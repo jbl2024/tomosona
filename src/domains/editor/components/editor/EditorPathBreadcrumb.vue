@@ -31,8 +31,15 @@ export type BreadcrumbAction = 'reveal-in-explorer' | 'reveal-in-file-manager' |
 type MenuItem = { id: string; label: string; run: () => void }
 type OpenMenu = { x: number; y: number; items: MenuItem[] }
 
-const props = defineProps<{ path: string; workspacePath: string }>()
+const props = defineProps<{
+  path: string
+  workspacePath: string
+  /** Only Markdown documents support switching between rich and raw text. */
+  canSwitchMode?: boolean
+  sourceMode?: boolean
+}>()
 const emit = defineEmits<{
+  'set-source-mode': [enabled: boolean]
   'segment-action': [payload: { kind: 'folder' | 'document'; path: string; action: BreadcrumbAction }]
 }>()
 
@@ -90,7 +97,7 @@ function revealInFileManager(segment: BreadcrumbSegment): MenuItem {
 }
 
 function documentActions(segment: BreadcrumbSegment): MenuItem[] {
-  return [
+  const items: MenuItem[] = [
     revealInFileManager(segment),
     {
       id: 'copy-link',
@@ -98,6 +105,15 @@ function documentActions(segment: BreadcrumbSegment): MenuItem[] {
       run: () => emit('segment-action', { kind: 'document', path: segment.path, action: 'copy-link' })
     }
   ]
+  if (props.canSwitchMode) {
+    const enabled = !props.sourceMode
+    items.push({
+      id: 'switch-mode',
+      label: enabled ? 'Raw text' : 'Markdown',
+      run: () => emit('set-source-mode', enabled)
+    })
+  }
+  return items
 }
 
 /** A folder segment navigates straight away; the document segment offers its actions. */
@@ -150,7 +166,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.path,
+  () => [props.path, props.sourceMode, props.canSwitchMode],
   async () => {
     closeMenu()
     await nextTick()

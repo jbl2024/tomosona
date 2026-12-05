@@ -89,6 +89,54 @@ describe('EditorView per-document sessions', () => {
     document.body.innerHTML = ''
   })
 
+  it('switches both ways from the document menu while keeping its other actions', async () => {
+    const path = '/vault/Menu mode.md'
+    const controls: HarnessControls = { path: ref(path), openPaths: ref([path]) }
+    const mounted = mountHarness({ controls, openFile: async () => '# Menu mode\n\nBody' })
+    const openMenu = async () => {
+      mounted.root.querySelector<HTMLButtonElement>('.editor-path-segment--document')!.click()
+      await nextTick()
+      return Array.from(mounted.root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    }
+    try {
+      await flushEditorUi()
+      let items = await openMenu()
+      expect(items.map((item) => item.textContent?.trim())).toEqual([
+        'Reveal in file manager', 'Copy note link', 'Raw text'
+      ])
+      items[2].click()
+      await flushEditorUi()
+      expect(sourceEditorText(mounted.root)).toContain('Body')
+      items = await openMenu()
+      expect(items.map((item) => item.textContent?.trim())).toEqual([
+        'Reveal in file manager', 'Copy note link', 'Markdown'
+      ])
+      items[2].click()
+      await flushEditorUi()
+      expect(editorText(mounted.root)).toContain('Body')
+      expect((await openMenu())[2].textContent?.trim()).toBe('Raw text')
+    } finally {
+      mounted.app.unmount()
+    }
+  })
+
+  it('does not offer Markdown mode for ordinary source files', async () => {
+    const path = '/vault/main.ts'
+    const mounted = mountHarness({
+      controls: { path: ref(path), openPaths: ref([path]) },
+      openFile: async () => 'const value = 1'
+    })
+    try {
+      await flushEditorUi()
+      mounted.root.querySelector<HTMLButtonElement>('.editor-path-segment--document')!.click()
+      await nextTick()
+      expect(Array.from(mounted.root.querySelectorAll('[role="menuitem"]'))
+        .map((item) => item.textContent?.trim())).toEqual(['Reveal in file manager', 'Copy note link'])
+    } finally {
+      mounted.app.unmount()
+    }
+  })
+
   it('keeps the displayed location in sync when navigating and renaming a nested note', async () => {
     const controls: HarnessControls = { path: ref('/vault/deep/folder/One.md'), openPaths: ref(['/vault/deep/folder/One.md', '/vault/Other.md']) }
     const mounted = mountHarness({ controls, openFile: async () => '# Note\n\nBody' })

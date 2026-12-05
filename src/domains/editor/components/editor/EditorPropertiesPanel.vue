@@ -222,6 +222,14 @@ const compactModeButtonStyle: CSSProperties = {
   transition: opacity 140ms ease;
 }
 
+.properties-panel:not(.properties-panel--expanded) {
+  margin-bottom: 0.2rem;
+}
+
+.properties-panel:not(.properties-panel--expanded) .properties-row {
+  min-height: 1.5rem;
+}
+
 .properties-row {
   min-height: 2rem;
   display: flex;

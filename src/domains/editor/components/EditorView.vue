@@ -1284,6 +1284,9 @@ defineExpose({
       <EditorPathBreadcrumb
         :path="currentPath"
         :workspace-path="workspacePathRef"
+        :can-switch-mode="isMarkdownNote"
+        :source-mode="isSourceSurface"
+        @set-source-mode="setMarkdownSourceSurfaceEnabled"
         @segment-action="emit('breadcrumb-action', $event)"
       />
       <div

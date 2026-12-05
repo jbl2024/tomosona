@@ -51,6 +51,27 @@ function createSetup(overrides: Partial<Parameters<typeof useEditorTiptapSetup>[
 }
 
 describe('useEditorTiptapSetup', () => {
+  it('marks empty paragraphs consistently without changing document content', () => {
+    const { setup } = createSetup()
+    const editor = setup.createSessionEditor('a.md')
+    try {
+      editor.commands.setContent('<h2>Heading</h2><p></p><p></p><p>Body</p>')
+      const original = editor.getJSON()
+      expect(editor.view.dom.querySelectorAll('p.is-empty')).toHaveLength(2)
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+      expect(editor.view.dom.querySelectorAll('p.is-empty')).toHaveLength(2)
+      editor.setEditable(false)
+      expect(editor.view.dom.querySelectorAll('p.is-empty')).toHaveLength(2)
+      expect(editor.getJSON()).toEqual(original)
+      editor.setEditable(true)
+      editor.commands.setTextSelection(10)
+      editor.commands.insertContent('Text')
+      expect(editor.view.dom.querySelectorAll('p.is-empty')).toHaveLength(1)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('keeps text typed after a pasted URL outside the link', () => {
     const OriginalClipboardEvent = globalThis.ClipboardEvent
     const OriginalDataTransfer = globalThis.DataTransfer

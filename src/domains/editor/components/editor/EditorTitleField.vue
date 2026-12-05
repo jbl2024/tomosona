@@ -99,7 +99,7 @@ function onKeydown(event: KeyboardEvent) {
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.2;
-  margin: 0 0 0.75rem;
+  margin: 0 0 0.35rem;
   color: var(--text-main);
   outline: none;
 }

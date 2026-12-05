@@ -419,7 +419,8 @@ export function useEditorTiptapSetup(options: UseEditorTiptapSetupOptions) {
         TableHeader,
         TableCell,
         TableCellAlign,
-        Placeholder.configure({ placeholder: 'Write here...' }),
+        // Keep empty-block styling stable when focus or selection moves.
+        Placeholder.configure({ placeholder: 'Write here...', showOnlyCurrent: false, showOnlyWhenEditable: false }),
         CalloutNode,
         AssetNode.configure({
           resolvePreviewSrc: (src: string) => resolveAssetPreviewSrc(path, src),
