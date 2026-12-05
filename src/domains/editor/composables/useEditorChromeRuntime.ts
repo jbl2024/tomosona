@@ -806,6 +806,7 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
    * Removes holder/window/document listeners to avoid stale chrome side effects across mounts.
    */
   function unbindChromeEventListeners() {
+    layoutMetrics.cancelPendingScroll()
     host.holder.value?.removeEventListener('pointerdown', holderEvents.onHolderPointerDownMarkInteraction, true)
     host.holder.value?.removeEventListener('focusin', holderEvents.onHolderFocusIn, true)
     host.holder.value?.removeEventListener('focusout', holderEvents.onHolderFocusOut, true)

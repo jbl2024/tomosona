@@ -1,8 +1,33 @@
 import { ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEditorLayoutMetrics } from './useEditorLayoutMetrics'
 
 describe('useEditorLayoutMetrics', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(0), 16))
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('cancels pending scroll work and allows scheduling again', () => {
+    const onScrollSync = vi.fn()
+    const metrics = useEditorLayoutMetrics({ holder: ref(null), contentShell: ref(null), onScrollSync })
+    metrics.onHolderScroll()
+    metrics.cancelPendingScroll()
+    metrics.cancelPendingScroll()
+    vi.runAllTimers()
+    expect(onScrollSync).not.toHaveBeenCalled()
+    metrics.onHolderScroll()
+    vi.runAllTimers()
+    expect(onScrollSync).toHaveBeenCalledTimes(1)
+  })
+
   it('counts lines with CRLF and CR normalization', () => {
     const metrics = useEditorLayoutMetrics({
       holder: ref(null),
@@ -50,6 +75,12 @@ describe('useEditorLayoutMetrics', () => {
 
     metrics.updateGutterHitboxStyle()
     expect(metrics.gutterHitboxStyle.value.width).toBe('50px')
+    const previousStyle = metrics.gutterHitboxStyle.value
+    metrics.updateGutterHitboxStyle()
+    expect(metrics.gutterHitboxStyle.value).toBe(previousStyle)
+    vi.mocked(contentShell.getBoundingClientRect).mockReturnValue({ left: 48 } as DOMRect)
+    metrics.updateGutterHitboxStyle()
+    expect(metrics.gutterHitboxStyle.value.width).toBe('58px')
   })
 
   it('syncs on scroll through callback after gutter refresh', () => {
@@ -86,7 +117,12 @@ describe('useEditorLayoutMetrics', () => {
     })
 
     metrics.onHolderScroll()
+    metrics.onHolderScroll()
+    expect(onScrollSync).not.toHaveBeenCalled()
+    expect(holder.getBoundingClientRect).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(16)
 
+    expect(holder.getBoundingClientRect).toHaveBeenCalledTimes(1)
     expect(metrics.gutterHitboxStyle.value.width).toBe('52px')
     expect(onScrollSync).toHaveBeenCalledTimes(1)
   })

@@ -30,6 +30,7 @@ export type UseEditorLayoutMetricsOptions = {
  * - `updateGutterHitboxStyle` is a no-op when layout refs are not mounted.
  */
 export function useEditorLayoutMetrics(options: UseEditorLayoutMetricsOptions) {
+  let scrollFrame: number | null = null
   const minGutterWidth = options.minGutterWidth ?? 48
   const gutterPaddingPx = options.gutterPaddingPx ?? 8
 
@@ -60,6 +61,7 @@ export function useEditorLayoutMetrics(options: UseEditorLayoutMetricsOptions) {
     const shellPaddingLeft = Number.parseFloat(shellStyle.paddingLeft || '0') || 0
     const textStart = shellRect.left + shellPaddingLeft
     const width = Math.max(minGutterWidth, textStart - holderRect.left + gutterPaddingPx)
+    if (gutterHitboxStyle.value.width === `${width}px`) return
     gutterHitboxStyle.value = {
       position: 'absolute',
       top: '0',
@@ -70,14 +72,26 @@ export function useEditorLayoutMetrics(options: UseEditorLayoutMetricsOptions) {
   }
 
   function onHolderScroll() {
-    updateGutterHitboxStyle()
-    options.onScrollSync?.()
+    if (scrollFrame !== null) return
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null
+      updateGutterHitboxStyle()
+      options.onScrollSync?.()
+    })
+  }
+
+  /** Cancels deferred geometry work when the holder listeners are removed. */
+  function cancelPendingScroll() {
+    if (scrollFrame === null) return
+    cancelAnimationFrame(scrollFrame)
+    scrollFrame = null
   }
 
   return {
     gutterHitboxStyle,
     countLines,
     updateGutterHitboxStyle,
-    onHolderScroll
+    onHolderScroll,
+    cancelPendingScroll
   }
 }

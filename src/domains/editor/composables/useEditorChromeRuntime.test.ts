@@ -434,6 +434,11 @@ describe('useEditorChromeRuntime', () => {
   })
 
   it('refreshes the inline toolbar position when the holder scrolls', () => {
+    let scrollCallback: FrameRequestCallback | undefined
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      scrollCallback = callback
+      return 1
+    })
     const harness = createRuntimeHarness()
     harness.runtime.toolbars.inlineFormatToolbar.updateFormattingToolbar()
     const initialTop = harness.runtime.toolbars.inlineFormatToolbar.formatToolbarTop.value
@@ -441,6 +446,8 @@ describe('useEditorChromeRuntime', () => {
     harness.holder.value.scrollTop = 40
     harness.runtime.layout.onHolderScroll()
 
+    expect(harness.runtime.toolbars.inlineFormatToolbar.formatToolbarTop.value).toBe(initialTop)
+    scrollCallback?.(0)
     expect(harness.runtime.toolbars.inlineFormatToolbar.formatToolbarTop.value).toBe(initialTop + 40)
   })
 
