@@ -485,6 +485,31 @@ export function useEditorDocumentRuntime(options: UseEditorDocumentRuntimeOption
     setActiveSession,
     loadCurrentFile,
     captureCaret: (path) => uiInteraction.captureCaret(path),
+    focusLoadedSession: (path) => {
+      // The editor keeps its ProseMirror selection across tab switches; only
+      // DOM focus is lost when its pane is hidden. Re-apply the remembered
+      // caret (captured when the tab was left) so the cursor reappears exactly
+      // where it was, then focus without scrolling: view.focus() is used
+      // instead of the focus command because the command scrolls the
+      // selection into view, while the scroll offset is restored explicitly.
+      const target = sessionStore.getSession(path)
+      if (!target?.isLoaded) return
+      const caret = target.caret
+      if (caret?.kind === 'pm-selection') {
+        const size = target.editor.state.doc?.content?.size ?? 0
+        if (size > 0) {
+          const from = Math.min(Math.max(caret.from, 1), size)
+          const to = Math.min(Math.max(caret.to, from), size)
+          target.editor.commands.setTextSelection?.({ from, to })
+        }
+      }
+      const view = target.editor.view
+      if (view && typeof view.focus === 'function') {
+        view.focus()
+      } else {
+        target.editor.commands.focus?.()
+      }
+    },
     getSession,
     getActivePath: () => sessionStore.getActivePath(MAIN_PANE_ID),
     setActivePath: (path) => sessionStore.setActivePath(MAIN_PANE_ID, path),

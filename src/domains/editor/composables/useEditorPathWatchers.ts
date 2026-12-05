@@ -14,6 +14,11 @@ export type UseEditorPathWatchersOptions = {
   setActiveSession: (path: string) => void
   loadCurrentFile: (path: string, options?: { forceReload?: boolean; requestId?: number }) => Promise<void>
   captureCaret: (path: string) => void
+  /**
+   * Optional hook to focus an already-loaded session's editor after a tab
+   * switch, so the caret is visible immediately instead of after a refocus.
+   */
+  focusLoadedSession?: (path: string) => void
   getSession: (path: string) => DocumentSession | null
   getActivePath: () => string
   setActivePath: (path: string) => void
@@ -90,7 +95,19 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
       const requestId = options.nextRequestId()
       options.ensureSession(nextPath)
       options.setActiveSession(nextPath)
+
+      // Restore the remembered scroll synchronously, before the v-show switch
+      // renders: otherwise the first painted frame shows the previous offset
+      // (often the top of the doc) and then jumps. Fresh loads restore their
+      // scroll later, once content is committed.
+      const nextSession = options.getSession(nextPath)
+      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
+        options.holder.value.scrollTop = nextSession.scrollTop
+      }
       await nextTick()
+      if (nextSession?.isLoaded) {
+        options.focusLoadedSession?.(nextPath)
+      }
       await options.loadCurrentFile(nextPath, { requestId })
     }
   )

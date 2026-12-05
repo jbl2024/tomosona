@@ -35,12 +35,17 @@ function createEditorStub() {
       setContent: vi.fn(),
       command: vi.fn(() => true),
       focus: vi.fn(),
-      setMeta: vi.fn()
+      setMeta: vi.fn(),
+      setTextSelection: vi.fn()
+    },
+    view: {
+      focus: vi.fn()
     },
     destroy: vi.fn(),
     getJSON: vi.fn(() => ({ type: 'doc', content: [] })),
     state: {
       doc: {
+        content: { size: 100 },
         descendants: vi.fn(),
         forEach: vi.fn()
       }
@@ -189,6 +194,38 @@ describe('useEditorDocumentRuntime', () => {
     expect(harness.runtime.getSession('a.md')?.isLoaded).toBe(true)
     expect(harness.activeEditor.value).toBe(harness.runtime.getSession('a.md')?.editor ?? null)
     expect(harness.syncAfterSessionChange).toHaveBeenCalled()
+
+    harness.app.unmount()
+  })
+
+  it('restores the remembered scroll and refocuses the editor when switching between loaded tabs', async () => {
+    const harness = createHarness({
+      openPaths: ['a.md', 'b.md'],
+      openFile: async (valuePath: string) => (valuePath === 'a.md' ? '# A\n\nAlpha' : '# B\n\nBeta')
+    })
+
+    harness.app.mount(document.createElement('div'))
+    await flushUi()
+
+    const sessionA = harness.runtime.getSession('a.md')
+    const sessionB = harness.runtime.ensureSession('b.md')
+    if (!sessionA || !sessionB) throw new Error('sessions missing')
+    sessionA.scrollTop = 111
+    sessionB.isLoaded = true
+    sessionB.scrollTop = 222
+    sessionB.caret = { kind: 'pm-selection', from: 5, to: 7 }
+    harness.holderEl.scrollTop = 111
+
+    harness.path.value = 'b.md'
+    await flushUi()
+
+    // Scroll is restored for the incoming tab (no top-of-doc flash), the
+    // remembered caret is re-applied, and the editor is refocused so the
+    // cursor stays visible across the switch.
+    expect(harness.holderEl.scrollTop).toBe(222)
+    expect(sessionB.editor.commands.setTextSelection).toHaveBeenCalledWith({ from: 5, to: 7 })
+    expect(sessionB.editor.view.focus).toHaveBeenCalled()
+    expect(harness.runtime.currentPath.value).toBe('b.md')
 
     harness.app.unmount()
   })

@@ -898,9 +898,14 @@ async function loadVisibleDocument(path: string, requestId: number) {
     return
   }
 
+  // A tab that is already loaded keeps its in-memory editor state (selection,
+  // scroll, parsed doc): reloading here would reset the caret and re-parse the
+  // file on every tab switch. Fresh sessions and external-change reloads (fs
+  // watcher) still read from disk.
+  const existing = documentRuntime.getSession(path)
   documentRuntime.ensureSession(path)
   documentRuntime.setActiveSession(path)
-  await documentRuntime.loadCurrentFile(path, { forceReload: true, requestId })
+  await documentRuntime.loadCurrentFile(path, { forceReload: !existing?.isLoaded, requestId })
 }
 
 const activeSession = computed(() => currentPath.value ? getSession(currentPath.value) : null)

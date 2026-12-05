@@ -212,9 +212,12 @@ describe('EditorView per-document sessions', () => {
     await flushEditorUi()
     expect(editorText(mounted.root)).toContain('Alpha body')
 
+    // Switching back to an already-loaded tab must not re-read or re-render:
+    // the in-memory session keeps its content, selection and scroll.
     expect(openFile).toHaveBeenCalledWith('a.md')
     expect(openFile).toHaveBeenCalledWith('b.md')
-    expect(openFile.mock.calls.filter(([path]) => path === 'a.md')).toHaveLength(2)
+    expect(openFile.mock.calls.filter(([path]) => path === 'a.md')).toHaveLength(1)
+    expect(openFile.mock.calls.filter(([path]) => path === 'b.md')).toHaveLength(1)
 
     mounted.app.unmount()
   })
