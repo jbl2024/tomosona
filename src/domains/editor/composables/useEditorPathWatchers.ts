@@ -1,5 +1,6 @@
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 import type { DocumentSession } from './useDocumentEditorSessions'
+import { captureScrollAnchor, restoreScrollWithAnchor } from '../lib/scrollAnchor'
 
 /**
  * Runtime dependencies used by {@link useEditorPathWatchers}.
@@ -63,7 +64,10 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
           options.captureCaret(prev)
         }
         const prevSession = options.getSession(prev)
-        if (prevSession) prevSession.scrollTop = options.holder.value.scrollTop
+        if (prevSession) {
+          prevSession.scrollTop = options.holder.value.scrollTop
+          prevSession.scrollAnchor = captureScrollAnchor(prevSession.editor, options.holder.value)
+        }
       }
 
       const nextPath = next?.trim()
@@ -76,7 +80,10 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
           }
           if (options.holder.value) {
             const activeSession = options.getSession(activePath)
-            if (activeSession) activeSession.scrollTop = options.holder.value.scrollTop
+            if (activeSession) {
+              activeSession.scrollTop = options.holder.value.scrollTop
+              activeSession.scrollAnchor = captureScrollAnchor(activeSession.editor, options.holder.value)
+            }
           }
         }
         options.setActivePath('')
@@ -96,15 +103,16 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
       options.ensureSession(nextPath)
       options.setActiveSession(nextPath)
 
-      // Restore the remembered scroll synchronously, before the v-show switch
-      // renders: otherwise the first painted frame shows the previous offset
-      // (often the top of the doc) and then jumps. Fresh loads restore their
-      // scroll later, once content is committed.
       const nextSession = options.getSession(nextPath)
-      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
-        options.holder.value.scrollTop = nextSession.scrollTop
-      }
+      // Let the v-show flip apply, then restore the scroll in the same
+      // microtask chain (still before paint): post-flip so the browser does
+      // not clamp the offset against the outgoing pane's height, pre-paint so
+      // the first frame already shows the right position. The anchor keeps the
+      // exact visual position even if lazy content changed height while hidden.
       await nextTick()
+      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
+        restoreScrollWithAnchor(nextSession.editor, options.holder.value, nextSession.scrollAnchor ?? null, nextSession.scrollTop)
+      }
       if (nextSession?.isLoaded) {
         options.focusLoadedSession?.(nextPath)
       }

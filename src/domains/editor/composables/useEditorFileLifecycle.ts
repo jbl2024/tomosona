@@ -6,6 +6,7 @@ import { editorDataToMarkdown, markdownToEditorData } from '../lib/markdownBlock
 import { composeMarkdownDocument, serializeFrontmatter, type FrontmatterEnvelope } from '../lib/frontmatter'
 import { takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import { cacheDocument, getCachedDocument } from '../lib/documentCache'
+import { restoreScrollWithAnchor } from '../lib/scrollAnchor'
 import { composeTitleHeading, matchTitleHeading, stripTitleHeading } from '../lib/noteTitleHeading'
 import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
 import { analyzeHeavyRenderMarkdown } from '../lib/heavyRender'
@@ -512,7 +513,9 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
 
       const remembered = session.scrollTop
       if (sessionPort.holder.value && typeof remembered === 'number') {
-        sessionPort.holder.value.scrollTop = remembered
+        // Anchor-first restore: keeps the exact visual position even when lazy
+        // content shifted heights; falls back to the raw remembered offset.
+        restoreScrollWithAnchor(session.editor, sessionPort.holder.value, session.scrollAnchor ?? null, remembered)
       }
       uiPort.emitOutlineSoon(path)
       uiPort.syncWikilinkUiFromPluginState()

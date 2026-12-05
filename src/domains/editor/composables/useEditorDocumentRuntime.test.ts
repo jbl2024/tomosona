@@ -39,7 +39,9 @@ function createEditorStub() {
       setTextSelection: vi.fn()
     },
     view: {
-      focus: vi.fn()
+      focus: vi.fn(),
+      posAtCoords: vi.fn(() => null),
+      coordsAtPos: vi.fn(() => ({ top: 0, bottom: 0, left: 0, right: 0 }))
     },
     destroy: vi.fn(),
     getJSON: vi.fn(() => ({ type: 'doc', content: [] })),
@@ -226,6 +228,36 @@ describe('useEditorDocumentRuntime', () => {
     expect(sessionB.editor.commands.setTextSelection).toHaveBeenCalledWith({ from: 5, to: 7 })
     expect(sessionB.editor.view.focus).toHaveBeenCalled()
     expect(harness.runtime.currentPath.value).toBe('b.md')
+
+    harness.app.unmount()
+  })
+
+  it('restores the exact scroll position via the PM anchor when the view supports coordinates', async () => {
+    const harness = createHarness({
+      openPaths: ['a.md', 'b.md'],
+      openFile: async (valuePath: string) => (valuePath === 'a.md' ? '# A\n\nAlpha' : '# B\n\nBeta')
+    })
+
+    harness.app.mount(document.createElement('div'))
+    await flushUi()
+
+    const sessionA = harness.runtime.getSession('a.md')
+    const sessionB = harness.runtime.ensureSession('b.md')
+    if (!sessionA || !sessionB) throw new Error('sessions missing')
+    sessionA.scrollTop = 111
+    sessionB.isLoaded = true
+    sessionB.scrollTop = 50
+    sessionB.scrollAnchor = { pos: 20, viewOffset: -30 }
+    // B's view maps pos 20 to viewport y 700; the holder rect top is 0 in jsdom.
+    sessionB.editor.view.coordsAtPos = vi.fn(() => ({ top: 700, bottom: 720, left: 0, right: 0 })) as never
+    harness.holderEl.scrollTop = 111
+
+    harness.path.value = 'b.md'
+    await flushUi()
+
+    // Anchor math: coords.top(700) - rect.top(0) - viewOffset(-30) = 730,
+    // i.e. the exact visual position, not the raw stored offset 50.
+    expect(harness.holderEl.scrollTop).toBe(730)
 
     harness.app.unmount()
   })

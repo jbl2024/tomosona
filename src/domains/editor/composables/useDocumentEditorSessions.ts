@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import type { FileVersion } from '../../../shared/api/apiTypes'
+import type { ScrollAnchor } from '../lib/scrollAnchor'
 
 export type PaneId = string
 
@@ -27,6 +28,8 @@ export type DocumentSession = {
   saving: boolean
   saveError: string
   scrollTop: number
+  /** Viewport anchor captured with scrollTop; keeps the exact position across lazy content growth. */
+  scrollAnchor?: ScrollAnchor | null
   caret: PmSelectionSnapshot | null
   autosaveTimer: ReturnType<typeof setTimeout> | null
   outlineTimer: ReturnType<typeof setTimeout> | null
@@ -71,6 +74,7 @@ export function useDocumentEditorSessions(options: UseDocumentEditorSessionsOpti
       saving: false,
       saveError: '',
       scrollTop: 0,
+      scrollAnchor: null,
       caret: null,
       autosaveTimer: null,
       outlineTimer: null
