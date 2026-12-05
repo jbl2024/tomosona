@@ -1,12 +1,10 @@
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import CodeBlockNodeView from '../../../components/editor/tiptap/CodeBlockNodeView.vue'
-import { common, createLowlight } from 'lowlight'
-
-const lowlight = createLowlight(common)
+import { codeBlockLowlight } from '../codeBlockLowlight'
 
 export const CodeBlockNode = CodeBlockLowlight.configure({
-  lowlight,
+  lowlight: codeBlockLowlight,
   defaultLanguage: 'plaintext',
   exitOnTripleEnter: false,
   enableTabIndentation: true,

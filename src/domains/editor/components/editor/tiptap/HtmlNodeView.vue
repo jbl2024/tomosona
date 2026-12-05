@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
 import { NodeSelection } from '@tiptap/pm/state'
-import { common, createLowlight } from 'lowlight'
+import { codeBlockLowlight, ensureCodeBlockLanguage } from '../../../lib/tiptap/codeBlockLowlight'
 import { readImageDataUrl } from '../../../../../shared/api/workspaceApi'
 import { sanitizeHtmlForPreview } from '../../../../../shared/lib/htmlSanitizer'
 import { decodeWorkspacePathSegments, isAbsoluteWorkspacePath } from '../../../../../domains/explorer/lib/workspacePaths'
@@ -13,7 +13,9 @@ import {
 } from '../../../composables/useTextareaBlockCursor'
 
 const INDENT = '  '
-const lowlight = createLowlight(common)
+// xml grammar is registered lazily on mount; until then the source falls back
+// to escaped plain HTML.
+const xmlGrammarReady = ref(false)
 
 type HastNode = {
   type?: string
@@ -51,7 +53,10 @@ const LOCAL_IMAGE_PLACEHOLDER_SRC =
 
 const html = computed(() => String(props.node.attrs.html ?? ''))
 const sanitizedPreview = computed(() => toPreviewHtmlWithImages(html.value))
-const highlightedSource = computed(() => highlightHtmlSource(html.value))
+const highlightedSource = computed(() => {
+  if (!xmlGrammarReady.value) return escapeHtml(html.value)
+  return highlightHtmlSource(html.value)
+})
 
 function estimateSourceHeight(value: string): number {
   const lineCount = Math.max(1, value.split('\n').length)
@@ -197,7 +202,7 @@ function hastToHtml(node: HastNode): string {
 function highlightHtmlSource(value: string): string {
   if (!value) return ''
   try {
-    const tree = lowlight.highlight('xml', value)
+    const tree = codeBlockLowlight.highlight('xml', value)
     const nodes = Array.isArray(tree.children) ? tree.children as HastNode[] : []
     return nodes.map((node) => hastToHtml(node)).join('')
   } catch {
@@ -481,6 +486,9 @@ function onEditorKeydown(event: KeyboardEvent) {
 onMounted(() => {
   sourceEditorHeight.value = `${estimateSourceHeight(html.value)}px`
   consumeAutoEdit()
+  void ensureCodeBlockLanguage('xml').then(() => {
+    xmlGrammarReady.value = true
+  })
 })
 
 watch(() => props.node.attrs.autoEdit, () => {

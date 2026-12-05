@@ -1,28 +1,29 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/vue-3'
-import { common } from 'lowlight'
 import UiFilterableDropdown, { type FilterableDropdownItem } from '../../../../../shared/components/ui/UiFilterableDropdown.vue'
+import {
+  codeBlockLanguageAliases,
+  codeBlockLanguageNames,
+  ensureCodeBlockLanguage,
+  resolveCodeBlockLanguage
+} from '../../../lib/tiptap/codeBlockLowlight'
 
 const WRAP_STORAGE_KEY = 'tomosona:editor:code-wrap'
 const WRAP_EVENT = 'tomosona:code-wrap-changed'
 
-const languages = Object.keys(common).sort()
-const LANGUAGE_ALIASES: Record<string, string[]> = {
-  javascript: ['js', 'node', 'ecmascript'],
-  typescript: ['ts'],
-  python: ['py'],
-  shell: ['sh', 'zsh'],
-  cpp: ['c++'],
-  csharp: ['c#', 'cs'],
-  yaml: ['yml'],
-  markdown: ['md'],
-  plaintext: ['plain', 'plain text', 'text', 'txt', 'none']
+const languages = codeBlockLanguageNames
+const LANGUAGE_ALIASES = codeBlockLanguageAliases
+
+type EditorViewLike = {
+  state: { tr: { setMeta: (key: string, value: unknown) => unknown } }
+  dispatch: (transaction: unknown) => void
 }
 
 const props = defineProps<{
   node: { textContent?: string; attrs: { language?: string } }
   updateAttributes: (attrs: Record<string, unknown>) => void
+  editor?: { view?: EditorViewLike }
 }>()
 
 const wrapEnabled = ref(true)
@@ -69,15 +70,20 @@ function setWrapEnabled(next: boolean) {
 }
 
 function setLanguage(lang: string) {
-  const next = (() => {
-    const normalized = lang.trim().toLowerCase()
-    if (!normalized) return ''
-    if (languages.includes(normalized)) return normalized
-    const aliasMatch = Object.entries(LANGUAGE_ALIASES)
-      .find(([, aliases]) => aliases.includes(normalized))
-    return aliasMatch?.[0] ?? ''
-  })()
-  props.updateAttributes({ language: next })
+  props.updateAttributes({ language: resolveCodeBlockLanguage(lang) })
+}
+
+/**
+ * Loads the grammar for the block's language on demand, then dispatches a
+ * meta-only transaction so the lowlight plugin recomputes its decorations
+ * with the newly registered language.
+ */
+async function ensureCurrentLanguageHighlighted() {
+  const language = currentLanguage.value
+  if (!language) return
+  await ensureCodeBlockLanguage(language)
+  const view = props.editor?.view
+  if (view) view.dispatch(view.state.tr.setMeta('codeBlockLanguageLoaded', language))
 }
 
 function onLanguageSelect(item: FilterableDropdownItem) {
@@ -100,6 +106,11 @@ const preClass = computed(() => ({ 'tomosona-code-wrap-enabled': wrapEnabled.val
 onMounted(() => {
   syncWrapFromStorage()
   window.addEventListener(WRAP_EVENT, onWrapChanged as EventListener)
+  void ensureCurrentLanguageHighlighted()
+})
+
+watch(currentLanguage, () => {
+  void ensureCurrentLanguageHighlighted()
 })
 
 onBeforeUnmount(() => {
