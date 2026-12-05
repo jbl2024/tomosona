@@ -44,7 +44,7 @@ describe('AdjacentListNormalizer', () => {
   it('preserves an intentionally empty separator between lists', () => {
     const editor = createEditor()
     const content = editor.getJSON()
-    content.content![1] = { type: 'paragraph' }
+    content.content![1] = { type: 'paragraph', attrs: {} }
     editor.commands.setContent(content)
     editor.view.dispatch(editor.state.tr.insertText('x', 3))
     expect(editor.state.doc.child(1).type.name).toBe('paragraph')
