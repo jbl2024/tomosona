@@ -116,39 +116,63 @@ fn build_ignore_matcher(root: &Path) -> Option<Gitignore> {
 }
 
 fn skip_by_ignore_rules(
-    root: &Path,
+    canonical_root: &Path,
     matcher: Option<&Gitignore>,
     path: &Path,
     is_dir: bool,
+    is_symlink: bool,
 ) -> bool {
     let Some(matcher) = matcher else {
         return false;
     };
 
-    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-
-    let candidate = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        canonical_root.join(path)
-    };
-
-    let canonical_candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
-    let Ok(relative) = canonical_candidate.strip_prefix(&canonical_root) else {
-        return false;
+    // Entries produced by read_dir under an in-root directory strip lexically
+    // against the canonical root. Canonicalize only for symlinks or exotic
+    // paths, the only cases where resolution can change the relative path.
+    let relative = match path.strip_prefix(canonical_root) {
+        Ok(relative) if !is_symlink => relative.to_path_buf(),
+        _ => {
+            let candidate = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                canonical_root.join(path)
+            };
+            let canonical_candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
+            match canonical_candidate.strip_prefix(canonical_root) {
+                Ok(relative) => relative.to_path_buf(),
+                Err(_) => return false,
+            }
+        }
     };
 
     matcher
-        .matched_path_or_any_parents(relative, is_dir)
+        .matched_path_or_any_parents(&relative, is_dir)
         .is_ignore()
 }
 
-fn should_skip_dir(root: &Path, matcher: Option<&Gitignore>, path: &Path) -> bool {
+/// Resolves an entry kind from `DirEntry::file_type`, which needs no extra
+/// syscall for regular files/dirs; symlinks keep the stat-based behavior
+/// because `file_type` does not follow them.
+fn entry_is_dir(file_type: &fs::FileType, path: &Path) -> bool {
+    if file_type.is_symlink() {
+        path.is_dir()
+    } else {
+        file_type.is_dir()
+    }
+}
+
+fn should_skip_dir(
+    canonical_root: &Path,
+    matcher: Option<&Gitignore>,
+    path: &Path,
+    is_dir: bool,
+    is_symlink: bool,
+) -> bool {
     if let Some(name) = path.file_name().and_then(|value| value.to_str()) {
         if should_skip_dir_name(name) {
             return true;
         }
-        if path.is_dir() && name.starts_with('.') && name != "." && name != ".." {
+        if is_dir && name.starts_with('.') && name != "." && name != ".." {
             return true;
         }
         if is_windows_hidden(path) {
@@ -156,15 +180,20 @@ fn should_skip_dir(root: &Path, matcher: Option<&Gitignore>, path: &Path) -> boo
         }
     }
 
-    skip_by_ignore_rules(root, matcher, path, true)
+    skip_by_ignore_rules(canonical_root, matcher, path, true, is_symlink)
 }
 
-fn should_skip_non_dir_file(root: &Path, matcher: Option<&Gitignore>, path: &Path) -> bool {
+fn should_skip_non_dir_file(
+    canonical_root: &Path,
+    matcher: Option<&Gitignore>,
+    path: &Path,
+    is_symlink: bool,
+) -> bool {
     if should_skip_file(path) || is_windows_hidden(path) {
         return true;
     }
 
-    skip_by_ignore_rules(root, matcher, path, false)
+    skip_by_ignore_rules(canonical_root, matcher, path, false, is_symlink)
 }
 
 pub(crate) fn normalize_existing_dir(path: &str) -> Result<PathBuf> {
@@ -434,20 +463,29 @@ fn duplicate_file_name(path: &Path) -> Result<String> {
 }
 
 fn directory_has_visible_children(
-    root: &Path,
+    canonical_root: &Path,
     dir: &Path,
     matcher: Option<&Gitignore>,
 ) -> Result<bool> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if should_skip_dir(root, matcher, &path) {
+        let file_type = entry.file_type()?;
+        let is_symlink = file_type.is_symlink();
+        let is_dir = entry_is_dir(&file_type, &path);
+
+        if should_skip_dir(canonical_root, matcher, &path, is_dir, is_symlink) {
             continue;
         }
-        if path.is_dir() {
+        if is_dir {
             return Ok(true);
         }
-        if path.is_file() && !should_skip_non_dir_file(root, matcher, &path) {
+        let is_file = if is_symlink {
+            path.is_file()
+        } else {
+            file_type.is_file()
+        };
+        if is_file && !should_skip_non_dir_file(canonical_root, matcher, &path, is_symlink) {
             return Ok(true);
         }
     }
@@ -455,6 +493,8 @@ fn directory_has_visible_children(
 }
 
 fn collect_children(root: &Path, dir: &Path, matcher: Option<&Gitignore>) -> Result<Vec<TreeNode>> {
+    // Canonicalize the root once per listing instead of once per entry.
+    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut directories: Vec<TreeNode> = Vec::new();
     let mut files: Vec<TreeNode> = Vec::new();
 
@@ -462,24 +502,27 @@ fn collect_children(root: &Path, dir: &Path, matcher: Option<&Gitignore>) -> Res
         let entry = entry?;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
+        let file_type = entry.file_type()?;
+        let is_symlink = file_type.is_symlink();
+        let is_dir = entry_is_dir(&file_type, &path);
 
-        if should_skip_dir(root, matcher, &path) {
+        if should_skip_dir(&canonical_root, matcher, &path, is_dir, is_symlink) {
             continue;
         }
 
-        if path.is_dir() {
+        if is_dir {
             directories.push(TreeNode {
                 name,
                 path: path.to_string_lossy().to_string(),
                 is_dir: true,
                 is_markdown: false,
-                has_children: directory_has_visible_children(root, &path, matcher)?,
+                has_children: directory_has_visible_children(&canonical_root, &path, matcher)?,
                 is_protected: false,
             });
             continue;
         }
 
-        if should_skip_non_dir_file(root, matcher, &path) {
+        if should_skip_non_dir_file(&canonical_root, matcher, &path, is_symlink) {
             continue;
         }
 
@@ -501,7 +544,7 @@ fn collect_children(root: &Path, dir: &Path, matcher: Option<&Gitignore>) -> Res
 }
 
 fn collect_markdown_files_recursive(
-    root: &Path,
+    canonical_root: &Path,
     dir: &Path,
     out: &mut Vec<String>,
     matcher: Option<&Gitignore>,
@@ -509,20 +552,27 @@ fn collect_markdown_files_recursive(
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
+        let file_type = entry.file_type()?;
+        let is_symlink = file_type.is_symlink();
+        let is_dir = entry_is_dir(&file_type, &path);
 
-        if path.is_dir() {
-            if should_skip_dir(root, matcher, &path) {
+        if is_dir {
+            if should_skip_dir(canonical_root, matcher, &path, true, is_symlink) {
                 continue;
             }
-            collect_markdown_files_recursive(root, &path, out, matcher)?;
+            collect_markdown_files_recursive(canonical_root, &path, out, matcher)?;
             continue;
         }
 
-        if should_skip_non_dir_file(root, matcher, &path) || !is_markdown_file(&path) {
+        if should_skip_non_dir_file(canonical_root, matcher, &path, is_symlink)
+            || !is_markdown_file(&path)
+        {
             continue;
         }
 
-        let relative = path.strip_prefix(root).map_err(|_| AppError::InvalidPath)?;
+        let relative = path
+            .strip_prefix(canonical_root)
+            .map_err(|_| AppError::InvalidPath)?;
         out.push(relative.to_string_lossy().replace('\\', "/"));
     }
 

@@ -7,6 +7,7 @@ import { composeMarkdownDocument, serializeFrontmatter, type FrontmatterEnvelope
 import { takeDocumentViewHandoff } from '../lib/documentViewHandoff'
 import { composeTitleHeading, matchTitleHeading, stripTitleHeading } from '../lib/noteTitleHeading'
 import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
+import { analyzeHeavyRenderMarkdown } from '../lib/heavyRender'
 import type { DocumentSession } from './useDocumentEditorSessions'
 import type { ReadNoteSnapshotResult, SaveNoteResult } from '../../../shared/api/apiTypes'
 
@@ -20,35 +21,8 @@ export type WaitForHeavyRenderIdle = (options?: { timeoutMs?: number; settleMs?:
 export type HasPendingHeavyRender = (options?: { sinceSeq?: number }) => boolean
 export type CaptureHeavyRenderEpoch = () => number
 
-// Regex-driven heavy render detection:
-// - Mermaid example detected: "```mermaid\nflowchart TD\nA-->B\n```"
-const MERMAID_FENCE_RE = /```[ \t]*mermaid\b/i
-const MERMAID_FENCE_GLOBAL_RE = /```[ \t]*mermaid\b/gi
-const MARKDOWN_TABLE_SEPARATOR_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|){1,}\s*$/gm
-const MARKDOWN_TABLE_ROW_RE = /^\s*\|.+\|\s*$/gm
-
 function logEditorSync(event: string, detail: Record<string, unknown>) {
   console.info('[editor-sync]', event, detail)
-}
-
-function isHeavyRenderMarkdown(source: string): boolean {
-  if (MERMAID_FENCE_RE.test(source)) return true
-  const separatorCount = source.match(MARKDOWN_TABLE_SEPARATOR_RE)?.length ?? 0
-  if (separatorCount === 0) return false
-  const rowCount = source.match(MARKDOWN_TABLE_ROW_RE)?.length ?? 0
-  return rowCount >= 6
-}
-
-/**
- * Computes a coarse complexity score to trigger loading UI for render-heavy docs
- * even when byte length is below the large-document threshold.
- */
-function heavyRenderComplexityScore(source: string): number {
-  const mermaidCount = source.match(MERMAID_FENCE_GLOBAL_RE)?.length ?? 0
-  const separatorCount = source.match(MARKDOWN_TABLE_SEPARATOR_RE)?.length ?? 0
-  const rowCount = source.match(MARKDOWN_TABLE_ROW_RE)?.length ?? 0
-  const tableLoadScore = separatorCount > 0 ? Math.ceil(rowCount / 8) : 0
-  return (mermaidCount * 3) + tableLoadScore
 }
 
 /**
@@ -377,8 +351,10 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
         }
         const body = titleHeadingMatch ? stripTitleHeading(rawBody) : rawBody
         const isLargeDocument = snapshot.content.length >= uiPort.largeDocThreshold
-        const heavyComplexityScore = heavyRenderComplexityScore(body)
-        const shouldShowOverlayEarly = isLargeDocument || heavyComplexityScore >= heavyRenderComplexityThreshold
+        // One pass over the source feeds both the overlay decision and the
+        // heavy-render wait below, instead of scanning the body twice.
+        const heavyAnalysis = analyzeHeavyRenderMarkdown(body)
+        const shouldShowOverlayEarly = isLargeDocument || heavyAnalysis.complexityScore >= heavyRenderComplexityThreshold
 
         if (shouldShowOverlayEarly) {
           largeDocOverlayShownAt = Date.now()
@@ -388,7 +364,7 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
 
         const parsed = markdownToEditorData(body)
         documentPort.syncLoadedTitle(path, documentPort.noteTitleFromPath(path))
-        const shouldWaitForHeavyRender = isHeavyRenderMarkdown(body) && typeof options.waitForHeavyRenderIdle === 'function'
+        const shouldWaitForHeavyRender = heavyAnalysis.isHeavy && typeof options.waitForHeavyRenderIdle === 'function'
         const heavyRenderEpoch = shouldWaitForHeavyRender && typeof options.captureHeavyRenderEpoch === 'function'
           ? options.captureHeavyRenderEpoch()
           : 0

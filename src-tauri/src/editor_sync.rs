@@ -207,7 +207,10 @@ pub fn read_note_snapshot(path: String) -> Result<ReadNoteSnapshotResult> {
     let mut file = File::open(&pb)?;
     let mut content = String::new();
     file.read_to_string(&mut content)?;
-    if crate::page_protection::is_encrypted_page(&pb)? {
+    // Check the encryption marker on the already-read content instead of
+    // re-opening the file, and stat the open handle instead of issuing a
+    // separate metadata call.
+    if crate::page_protection::is_encrypted_content(&content) {
         let canonical = fs::canonicalize(&pb)?;
         content =
             crate::page_protection::decrypt_cached(&canonical, &content).map_err(|error| {
@@ -218,7 +221,7 @@ pub fn read_note_snapshot(path: String) -> Result<ReadNoteSnapshotResult> {
                 }
             })?;
     }
-    let metadata = fs::metadata(&pb)?;
+    let metadata = file.metadata()?;
     let version = version_from_metadata(&metadata).ok_or(AppError::OperationFailed)?;
     Ok(ReadNoteSnapshotResult {
         path: normalize_slashes(&pb),

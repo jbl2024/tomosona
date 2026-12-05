@@ -167,26 +167,37 @@ export function useExplorerTreeState(options: UseExplorerTreeStateOptions) {
     persistExpandedState()
   }
 
+  /**
+   * Walks the workspace breadth-first, loading each frontier of directories in
+   * parallel instead of one IPC round trip per directory.
+   */
+  async function walkAllDirs(onDirDiscovered?: (dirPath: string) => void) {
+    if (!options.folderPath.value) return
+
+    const visited = new Set<string>()
+    let frontier: string[] = [options.folderPath.value]
+
+    while (frontier.length) {
+      await Promise.all(frontier.map((dir) => loadChildren(dir)))
+
+      const next: string[] = []
+      for (const dir of frontier) {
+        for (const child of childrenByDir.value[dir] ?? []) {
+          if (!child.is_dir || visited.has(child.path)) continue
+          visited.add(child.path)
+          onDirDiscovered?.(child.path)
+          next.push(child.path)
+        }
+      }
+      frontier = next
+    }
+  }
+
   async function expandAllDirs() {
     if (!options.folderPath.value) return
 
     const allDirs = new Set<string>()
-    const queue: string[] = [options.folderPath.value]
-    const visited = new Set<string>()
-
-    while (queue.length) {
-      const dir = queue.shift()
-      if (!dir || visited.has(dir)) continue
-      visited.add(dir)
-      await loadChildren(dir)
-
-      const children = childrenByDir.value[dir] ?? []
-      for (const child of children) {
-        if (!child.is_dir) continue
-        allDirs.add(child.path)
-        queue.push(child.path)
-      }
-    }
+    await walkAllDirs((dirPath) => allDirs.add(dirPath))
 
     expandedPaths.value = allDirs
     persistExpandedState()
@@ -198,24 +209,7 @@ export function useExplorerTreeState(options: UseExplorerTreeStateOptions) {
    * rows that happen to be expanded right now.
    */
   async function preloadAllDirs() {
-    if (!options.folderPath.value) return
-
-    const queue: string[] = [options.folderPath.value]
-    const visited = new Set<string>()
-
-    while (queue.length) {
-      const dir = queue.shift()
-      if (!dir || visited.has(dir)) continue
-      visited.add(dir)
-      await loadChildren(dir)
-
-      const children = childrenByDir.value[dir] ?? []
-      for (const child of children) {
-        if (child.is_dir) {
-          queue.push(child.path)
-        }
-      }
-    }
+    await walkAllDirs()
   }
 
   function collapseAllDirs() {
@@ -253,22 +247,32 @@ export function useExplorerTreeState(options: UseExplorerTreeStateOptions) {
 
     // A collapsed parent can still contain remembered expanded descendants.
     // Load their ancestors without expanding them, and discard stale paths.
+    const root = options.folderPath.value.replace(/\/+$/, '')
     const expanded = Array.from(expandedPaths.value).sort((a, b) => a.length - b.length)
+    const isRestorable = (dirPath: string) =>
+      dirPath.startsWith(`${root}/`) && !dirPath.split('/').some((part) => part === '..' || part === '.')
+
+    // Batch every missing ancestor load into one round of parallel requests
+    // instead of one IPC round trip per directory. Skipped entirely when
+    // nothing is missing so the common path keeps its original await count.
+    const missing = new Set<string>()
+    for (const dirPath of expanded) {
+      if (!isRestorable(dirPath)) continue
+      for (const path of [...getAncestorDirs(root, dirPath), dirPath]) {
+        if (!childrenByDir.value[path]) missing.add(path)
+      }
+    }
+    if (missing.size > 0) {
+      await Promise.allSettled([...missing].map((dirPath) => loadChildren(dirPath)))
+    }
+
     const restored = new Set<string>()
     for (const dirPath of expanded) {
-      const ancestors = getAncestorDirs(options.folderPath.value, dirPath)
-      const root = options.folderPath.value.replace(/\/+$/, '')
-      if (!dirPath.startsWith(`${root}/`) || dirPath.split('/').some((part) => part === '..' || part === '.')) continue
-      try {
-        let valid = true
-        for (const path of [...ancestors, dirPath]) {
-          if (!nodeByPath.value[path]?.is_dir) { valid = false; break }
-          if (!childrenByDir.value[path]) await loadChildren(path)
-        }
-        if (valid) restored.add(dirPath)
-      } catch {
-        // An externally removed or unreadable folder cannot be restored.
-      }
+      if (!isRestorable(dirPath)) continue
+      // A path is restorable only when every ancestor resolved to a known
+      // directory; externally removed folders stay pruned.
+      const chain = [...getAncestorDirs(root, dirPath), dirPath]
+      if (chain.every((path) => nodeByPath.value[path]?.is_dir)) restored.add(dirPath)
     }
     expandedPaths.value = restored
     persistExpandedState()
@@ -282,20 +286,29 @@ export function useExplorerTreeState(options: UseExplorerTreeStateOptions) {
 
   async function revealPath(path: string) {
     if (!path || !options.folderPath.value) return
-    await loadChildren(options.folderPath.value)
-    const ancestors = getAncestorDirs(options.folderPath.value, path)
-    for (const dir of ancestors) {
-      if (!expandedPaths.value.has(dir)) {
-        expandedPaths.value = new Set(expandedPaths.value).add(dir)
-        await loadChildren(dir)
+    const root = options.folderPath.value
+    // Ancestors are known lexically, so every needed directory can be loaded
+    // in one parallel round instead of one await per level.
+    const nextExpanded = new Set(expandedPaths.value)
+    const dirsToLoad: string[] = [root]
+    for (const dir of getAncestorDirs(root, path)) {
+      if (!nextExpanded.has(dir)) {
+        nextExpanded.add(dir)
+        dirsToLoad.push(dir)
       }
     }
     // A folder target is expanded too, so revealing it shows its contents
     // instead of only selecting a collapsed row.
-    if (nodeByPath.value[path]?.is_dir && !expandedPaths.value.has(path)) {
-      expandedPaths.value = new Set(expandedPaths.value).add(path)
-      await loadChildren(path)
+    if (nodeByPath.value[path]?.is_dir && !nextExpanded.has(path)) {
+      nextExpanded.add(path)
+      dirsToLoad.push(path)
     }
+    // Keep the same Set identity when nothing changed so expansion watchers
+    // (scroll restore, reveal) do not fire on a no-op reveal.
+    if (nextExpanded.size !== expandedPaths.value.size) {
+      expandedPaths.value = nextExpanded
+    }
+    await Promise.all(dirsToLoad.map((dir) => loadChildren(dir)))
     persistExpandedState()
     options.selection.selectSingle(path)
     focusedPath.value = path

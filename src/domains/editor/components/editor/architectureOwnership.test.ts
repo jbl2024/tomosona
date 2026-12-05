@@ -79,6 +79,7 @@ describe('editor architecture ownership guardrails', () => {
     expect(editorViewSource).toContain('waitForHeavyRenderIdle')
     expect(editorViewSource).not.toContain('beginHeavyRender(')
     expect(editorViewSource).not.toContain('endHeavyRender(')
-    expect(fileLifecycleSource).toContain('isHeavyRenderMarkdown')
+    expect(editorViewSource).not.toContain('analyzeHeavyRenderMarkdown')
+    expect(fileLifecycleSource).toContain('analyzeHeavyRenderMarkdown')
   })
 })

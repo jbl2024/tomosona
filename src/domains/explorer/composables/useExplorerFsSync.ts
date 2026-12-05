@@ -79,48 +79,46 @@ export function useExplorerFsSync(options: UseExplorerFsSyncOptions) {
     }
   }
 
+  /**
+   * Reloads one directory, pruning its cached rows when the folder vanished.
+   * Transient errors are swallowed so one bad directory never blocks the rest.
+   */
+  async function reloadDir(dir: string) {
+    try {
+      await options.loadChildren(dir)
+    } catch {
+      try {
+        const exists = await pathExists(dir)
+        if (!exists) {
+          removePathFromCaches(dir)
+        }
+      } catch {
+        // Skip transient refresh errors.
+      }
+    }
+  }
+
   async function refreshLoadedDirs() {
     if (!options.folderPath.value) return
 
     const dirs = new Set<string>([options.folderPath.value, ...Object.keys(options.childrenByDir.value)])
-    for (const dir of dirs) {
-      try {
-        await options.loadChildren(dir)
-      } catch {
-        try {
-          const exists = await pathExists(dir)
-          if (!exists) {
-            removePathFromCaches(dir)
-          }
-        } catch {
-          // Skip transient refresh errors.
-        }
-      }
-    }
+    // Reload every loaded directory in parallel instead of one IPC round trip each.
+    await Promise.all([...dirs].map((dir) => reloadDir(dir)))
   }
 
   async function refreshSpecificDirs(dirs: Iterable<string>) {
     if (!options.folderPath.value) return
 
     const loaded = new Set(Object.keys(options.childrenByDir.value))
+    const targets: string[] = []
     for (const dir of dirs) {
       if (dir !== options.folderPath.value && !loaded.has(dir)) {
         continue
       }
-
-      try {
-        await options.loadChildren(dir)
-      } catch {
-        try {
-          const exists = await pathExists(dir)
-          if (!exists) {
-            removePathFromCaches(dir)
-          }
-        } catch {
-          // Skip transient refresh errors.
-        }
-      }
+      targets.push(dir)
     }
+
+    await Promise.all(targets.map((dir) => reloadDir(dir)))
   }
 
   function queueWorkspaceChanges(sessionId: number, changes: WorkspaceFsChange[]) {
