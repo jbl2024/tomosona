@@ -171,6 +171,31 @@ pub(crate) fn workspace_test_guard() -> std::sync::MutexGuard<'static, ()> {
         .expect("workspace test mutex poisoned")
 }
 
+/// Creates a unique temporary directory for filesystem tests. The name mixes
+/// the wall clock with a process-wide counter so parallel tests never share
+/// a directory even when the clock resolution is coarser than a nanosecond.
+#[cfg(test)]
+pub(crate) fn fs_test_dir() -> std::path::PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("tomosona-fs-test-{timestamp}-{seq}"));
+    std::fs::create_dir_all(&dir).expect("create test dir");
+    dir
+}
+
+/// Activates the workspace rooted at `root` for the duration of a test,
+/// serialized by the workspace test lock.
+#[cfg(test)]
+pub(crate) fn activate_test_workspace(root: &std::path::Path) -> std::sync::MutexGuard<'static, ()> {
+    let guard = workspace_test_guard();
+    workspace_runtime::set_active_workspace(&root.to_string_lossy()).expect("set active workspace");
+    guard
+}
+
 #[tauri::command]
 fn init_db() -> Result<()> {
     init_db_impl()

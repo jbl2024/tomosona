@@ -177,3 +177,90 @@ pub fn create_extracted_note(source_path: String, content: String) -> Result<Ext
     })
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::editor_sync::recent_internal_write_for;
+    use crate::fs_read::read_text_file;
+    use crate::{activate_test_workspace, fs_test_dir};
+
+    #[test]
+    fn inline_note_seeds_heading_and_never_overwrites_existing_files() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.to_string_lossy().to_string();
+        let path = create_inline_note(root.clone(), "Fresh Idea".into()).expect("create note");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Fresh Idea");
+        assert!(create_inline_note(root.clone(), "Fresh Idea.md".into()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Fresh Idea");
+        assert!(create_inline_note(root.clone(), "../escape".into()).is_err());
+        assert!(create_inline_note(root, "CON".into()).is_err());
+        let outside = fs_test_dir();
+        assert!(
+            create_inline_note(outside.to_string_lossy().to_string(), "Outside".into()).is_err()
+        );
+        assert!(!outside.join("Outside.md").exists());
+        fs::remove_dir_all(outside).expect("cleanup outside");
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn create_extracted_note_writes_content_next_to_source() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("source.md");
+        fs::write(&source, "source").expect("write source");
+
+        let created = create_extracted_note(
+            source.to_string_lossy().to_string(),
+            "## Heading\n\nAlpha".to_string(),
+        )
+        .expect("create extracted note");
+
+        assert_eq!(created.link_target, "Heading");
+        let created_path = PathBuf::from(created.path);
+        let created_path_string = created_path.to_string_lossy().to_string();
+        let canonical_dir = fs::canonicalize(&dir).expect("canonicalize dir");
+        assert_eq!(created_path.parent(), Some(canonical_dir.as_path()));
+        assert_eq!(
+            read_text_file(created_path_string.clone()).expect("read created"),
+            "## Heading\n\nAlpha"
+        );
+        assert!(recent_internal_write_for(&created_path_string).is_some());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn create_extracted_note_renames_on_conflict() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("source.md");
+        fs::write(&source, "source").expect("write source");
+        fs::write(dir.join("Alpha.md"), "existing").expect("write existing");
+
+        let created =
+            create_extracted_note(source.to_string_lossy().to_string(), "Alpha".to_string())
+                .expect("create extracted note");
+
+        assert!(created.path.ends_with("Alpha (1).md"));
+        assert_eq!(created.link_target, "Alpha (1)");
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn create_extracted_note_rejects_non_markdown_sources() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("source.txt");
+        fs::write(&source, "source").expect("write source");
+
+        let result =
+            create_extracted_note(source.to_string_lossy().to_string(), "Alpha".to_string());
+
+        assert!(result.is_err());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+}

@@ -1,6 +1,6 @@
 //! Workspace listing: recursive file walks, tree nodes, and ignore-rule filtering.
 //!
-//! Extracted from fs_ops.rs to keep that module focused on mutations.
+//! Extracted from fs_ops.rs to keep that module focused on workspace/external commands.
 
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
@@ -294,4 +294,146 @@ pub fn list_markdown_files() -> Result<Vec<String>> {
     collect_markdown_files_recursive(&root_canonical, &root_canonical, &mut out, matcher.as_ref())?;
     out.sort_by_key(|path| path.to_ascii_lowercase());
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{activate_test_workspace, fs_test_dir};
+
+    #[test]
+    fn list_tree_excludes_internal_files() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        fs::write(root.join("doc.md"), "x").expect("write md");
+        fs::write(root.join("tomosona.sqlite"), "legacy db").expect("write legacy db");
+        fs::create_dir_all(root.join(".tomosona")).expect("internal dir");
+        fs::write(root.join(".tomosona").join("tomosona.sqlite"), "db").expect("write db");
+        fs::create_dir_all(root.join(".tomosona-trash")).expect("trash dir");
+
+        let tree = list_children(root.to_string_lossy().to_string()).expect("list tree");
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "doc.md");
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn list_tree_excludes_hidden_directories() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        fs::create_dir_all(root.join(".git")).expect("git dir");
+        fs::create_dir_all(root.join(".obsidian")).expect("hidden dir");
+        fs::create_dir_all(root.join("notes")).expect("visible dir");
+
+        let tree = list_children(root.to_string_lossy().to_string()).expect("list tree");
+        let names: Vec<String> = tree.into_iter().map(|node| node.name).collect();
+        assert_eq!(names, vec!["notes".to_string()]);
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn list_tree_respects_gitignore_and_tomosonaignore() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        fs::write(root.join(".gitignore"), "ignored.md\n").expect("write gitignore");
+        fs::write(root.join(".tomosonaignore"), "secret/\n").expect("write tomosonaignore");
+        fs::create_dir_all(root.join("secret")).expect("create secret dir");
+        fs::write(root.join("visible.md"), "x").expect("write visible");
+        fs::write(root.join("ignored.md"), "x").expect("write ignored");
+        fs::write(root.join("secret").join("hidden.md"), "x").expect("write hidden");
+
+        let tree = list_children(root.to_string_lossy().to_string()).expect("list tree");
+        let names: Vec<String> = tree.into_iter().map(|node| node.name).collect();
+        assert_eq!(names, vec!["visible.md".to_string()]);
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn list_tree_excludes_hidden_files() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        fs::write(root.join(".DS_Store"), "x").expect("write hidden file");
+        fs::write(root.join("visible.md"), "x").expect("write visible");
+
+        let tree = list_children(root.to_string_lossy().to_string()).expect("list tree");
+        let names: Vec<String> = tree.into_iter().map(|node| node.name).collect();
+        assert_eq!(names, vec!["visible.md".to_string()]);
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn list_markdown_files_is_recursive() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        let nested = root.join("docs");
+        fs::create_dir_all(&nested).expect("mkdir");
+        fs::write(root.join("a.md"), "x").expect("write a");
+        fs::write(nested.join("b.markdown"), "x").expect("write b");
+        fs::write(nested.join("c.txt"), "x").expect("write c");
+        fs::create_dir_all(root.join(".tomosona")).expect("internal dir");
+        fs::write(root.join(".tomosona").join("hidden.md"), "x").expect("write hidden");
+
+        let files = list_markdown_files().expect("list markdown");
+        assert_eq!(
+            files,
+            vec!["a.md".to_string(), "docs/b.markdown".to_string()]
+        );
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn list_markdown_files_respects_ignore_rules() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.as_path();
+        let nested = root.join("docs");
+        fs::create_dir_all(&nested).expect("mkdir");
+        fs::create_dir_all(root.join("private")).expect("mkdir private");
+        fs::write(root.join(".gitignore"), "docs/skip.md\n").expect("write gitignore");
+        fs::write(root.join(".tomosonaignore"), "private/**\n").expect("write tomosonaignore");
+        fs::write(root.join("a.md"), "x").expect("write a");
+        fs::write(nested.join("ok.md"), "x").expect("write ok");
+        fs::write(nested.join("skip.md"), "x").expect("write skip");
+        fs::write(root.join("private").join("secret.md"), "x").expect("write secret");
+
+        let files = list_markdown_files().expect("list markdown");
+        assert_eq!(files, vec!["a.md".to_string(), "docs/ok.md".to_string()]);
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn children_mark_protected_markdown_pages() {
+        let root =
+            std::env::temp_dir().join(format!("tomosona-tree-protection-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("plain.md"), "plain").unwrap();
+        std::fs::write(
+            root.join("protected.md"),
+            "-----BEGIN TOMOSONA ENCRYPTED PAGE-----\npayload\n",
+        )
+        .unwrap();
+        let nodes = crate::fs_list::collect_children(&root, &root, None).unwrap();
+        assert!(
+            !nodes
+                .iter()
+                .find(|node| node.name == "plain.md")
+                .unwrap()
+                .is_protected
+        );
+        assert!(
+            nodes
+                .iter()
+                .find(|node| node.name == "protected.md")
+                .unwrap()
+                .is_protected
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

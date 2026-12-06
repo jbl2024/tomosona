@@ -1,6 +1,6 @@
 //! File reading commands: text, PDF, metadata, existence checks, and text writes.
 //!
-//! Extracted from fs_ops.rs to keep that module focused on listing and mutations.
+//! Extracted from fs_ops.rs to keep that module focused on workspace/external commands.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
@@ -96,3 +96,57 @@ pub fn write_text_file(path: String, content: String) -> Result<()> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{activate_test_workspace, fs_test_dir};
+
+    #[test]
+    fn is_text_file_detects_text_and_binary_samples() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let text_path = dir.join("script.ts");
+        let binary_path = dir.join("image.png");
+        fs::write(&text_path, "const value = 1;\n").expect("write text");
+        fs::write(&binary_path, [0, 159, 146, 150]).expect("write binary");
+
+        assert!(is_text_file(text_path.to_string_lossy().to_string()).expect("text"));
+        assert!(!is_text_file(binary_path.to_string_lossy().to_string()).expect("binary"));
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn read_pdf_data_url_returns_a_browser_safe_data_uri() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("report.pdf");
+        fs::write(&source, b"%PDF-1.4 test").expect("write pdf");
+
+        let data_url =
+            read_pdf_data_url(source.to_string_lossy().to_string()).expect("read pdf data url");
+
+        assert!(data_url.starts_with("data:application/pdf;base64,"));
+        assert!(data_url.contains("JVBERi0xLjQgdGVzdA"));
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn read_pdf_data_url_rejects_path_outside_workspace() {
+        let workspace = fs_test_dir();
+        let _guard = activate_test_workspace(&workspace);
+
+        let outside_dir = fs_test_dir();
+        let outside = outside_dir.join("outside.pdf");
+        fs::write(&outside, b"%PDF-1.4 test").expect("write outside");
+
+        let result = read_pdf_data_url(outside.to_string_lossy().to_string());
+        assert!(result.is_err());
+
+        fs::remove_file(outside).expect("cleanup outside file");
+        fs::remove_dir_all(outside_dir).expect("cleanup outside dir");
+        fs::remove_dir_all(workspace).expect("cleanup workspace");
+    }
+}

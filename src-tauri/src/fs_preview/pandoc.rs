@@ -1,9 +1,6 @@
-//! File preview rendering: images, spreadsheets, and pandoc-based documents.
-//!
-//! Extracted from fs_ops.rs to keep that module focused on filesystem mutations.
+//! Pandoc preview: docx page-break sentinels, page metrics, HTML decoration
+//! and the pandoc invocation that renders document previews.
 
-use base64::{engine::general_purpose::STANDARD, Engine};
-use calamine::{open_workbook_auto, Data, DataType, Reader};
 use std::{
     env, fs,
     io::Read,
@@ -11,560 +8,14 @@ use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+
+use super::preview_srcdoc_csp_meta;
 use crate::fs_ops::{ensure_within_root, normalize_existing_path};
 use crate::{active_workspace_root, AppError, Result};
 
-fn image_mime_type_for_path(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        "svg" | "svgz" => Some("image/svg+xml"),
-        "bmp" => Some("image/bmp"),
-        "ico" => Some("image/x-icon"),
-        _ => None,
-    }
-}
-
-pub(crate) fn binary_file_extension_for_path(path: &Path) -> bool {
-    let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
-        return false;
-    };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "gif"
-            | "webp"
-            | "bmp"
-            | "ico"
-            | "tif"
-            | "tiff"
-            | "avif"
-            | "heic"
-            | "heif"
-            | "svgz"
-            | "pdf"
-            | "doc"
-            | "docx"
-            | "xls"
-            | "xlsx"
-            | "ppt"
-            | "pptx"
-            | "odt"
-            | "ods"
-            | "odp"
-            | "epub"
-            | "zip"
-            | "tar"
-            | "gz"
-            | "bz2"
-            | "xz"
-            | "7z"
-            | "rar"
-            | "jar"
-            | "apk"
-            | "exe"
-            | "dll"
-            | "so"
-            | "dylib"
-            | "bin"
-            | "iso"
-            | "woff"
-            | "woff2"
-            | "ttf"
-            | "otf"
-            | "eot"
-            | "mp3"
-            | "wav"
-            | "flac"
-            | "aac"
-            | "ogg"
-            | "m4a"
-            | "mp4"
-            | "mkv"
-            | "mov"
-            | "avi"
-            | "webm"
-    )
-}
-
-pub(crate) fn looks_like_text(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return true;
-    }
-    if bytes.contains(&0) {
-        return false;
-    }
-    std::str::from_utf8(bytes).is_ok()
-}
-
-#[tauri::command]
-pub fn read_image_data_url(path: String) -> Result<String> {
-    let root = active_workspace_root()?;
-    let pb = normalize_existing_path(&path)?;
-    ensure_within_root(&root, &pb)?;
-    let mime = image_mime_type_for_path(&pb).ok_or(AppError::InvalidOperation(
-        "Unsupported image format.".to_string(),
-    ))?;
-    let bytes = fs::read(&pb)?;
-    let encoded = STANDARD.encode(bytes);
-    Ok(format!("data:{mime};base64,{encoded}"))
-}
-
-fn spreadsheet_input_format_for_path(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "xlsx" => Some("xlsx"),
-        "ods" => Some("ods"),
-        _ => None,
-    }
-}
-
-fn escape_html(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
-    }
-    escaped
-}
-
-pub(crate) fn spreadsheet_column_label(mut column_index: usize) -> String {
-    let mut label = String::new();
-    loop {
-        let remainder = column_index % 26;
-        label.push((b'A' + remainder as u8) as char);
-        if column_index < 26 {
-            break;
-        }
-        column_index = (column_index / 26) - 1;
-    }
-    label.chars().rev().collect()
-}
-
-fn spreadsheet_cell_text(cell: Option<&Data>) -> String {
-    cell.and_then(|value| value.as_string()).unwrap_or_default()
-}
-
-pub(crate) fn render_spreadsheet_sheet_html(
-    sheet_index: usize,
-    sheet_name: &str,
-    range: &calamine::Range<Data>,
-) -> String {
-    let (row_start, col_start) = range.start().unwrap_or((0, 0));
-    let (row_count, col_count) = range.get_size();
-    let used_cells = range.used_cells().count();
-    let sheet_id = format!("sheet-{sheet_index}");
-    let sheet_title = escape_html(sheet_name);
-    let mut html = String::new();
-
-    html.push_str(&format!(
-        "<section class=\"spreadsheet-sheet\" data-spreadsheet-sheet data-sheet-id=\"{sheet_id}\" data-active=\"{}\"{}>",
-        if sheet_index == 0 { "true" } else { "false" },
-        if sheet_index == 0 { "" } else { " hidden" }
-    ));
-    html.push_str(&format!(
-        "<header class=\"spreadsheet-sheet-head\"><div><h2>{sheet_title}</h2><p>{row_count} rows · {col_count} columns · {used_cells} filled cells</p></div><span class=\"spreadsheet-sheet-range\">R{}C{}</span></header>",
-        row_start + 1,
-        col_start + 1
-    ));
-
-    if row_count == 0 || col_count == 0 {
-        html.push_str("<div class=\"spreadsheet-empty\">This sheet is empty.</div></section>");
-        return html;
-    }
-
-    html.push_str("<div class=\"spreadsheet-table-shell\"><table class=\"spreadsheet-table\">");
-    html.push_str("<thead><tr><th class=\"spreadsheet-corner\"></th>");
-    for col_offset in 0..col_count {
-        let label = spreadsheet_column_label((col_start as usize) + col_offset);
-        html.push_str(&format!("<th scope=\"col\">{}</th>", escape_html(&label)));
-    }
-    html.push_str("</tr></thead><tbody>");
-
-    for row_offset in 0..row_count {
-        let row_number = row_start as usize + row_offset + 1;
-        html.push_str("<tr>");
-        html.push_str(&format!(
-            "<th scope=\"row\" class=\"spreadsheet-row-header\">{row_number}</th>"
-        ));
-
-        for col_offset in 0..col_count {
-            let value = spreadsheet_cell_text(
-                range.get_value((row_start + row_offset as u32, col_start + col_offset as u32)),
-            );
-            html.push_str(&format!("<td>{}</td>", escape_html(&value)));
-        }
-
-        html.push_str("</tr>");
-    }
-
-    html.push_str("</tbody></table></div></section>");
-    html
-}
-
-pub(crate) fn decorate_spreadsheet_preview_html(html: String, title: &str) -> String {
-    let injection = format!(
-        r#"{}<style>
-html {{
-  background: var(--app-bg, var(--surface-bg, #f4f7fb));
-}}
-body {{
-  margin: 0;
-  background: var(--app-bg, var(--surface-bg, #f4f7fb));
-  color: var(--text-main, #1a1a18);
-  font-family: var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
-  line-height: 1.45;
-  -webkit-font-variant-ligatures: none;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0;
-}}
-.spreadsheet-preview-shell {{
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}}
-.spreadsheet-preview {{
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.9rem 0.9rem 1.1rem;
-  box-sizing: border-box;
-}}
-.spreadsheet-tab-input {{
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-  overflow: hidden;
-  clip-path: inset(50%);
-}}
-.spreadsheet-preview-head {{
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.5rem;
-}}
-.spreadsheet-preview-head h1 {{
-  margin: 0;
-  font-size: 0.98rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}}
-.spreadsheet-preview-head p {{
-  margin: 0.18rem 0 0;
-  font-size: 0.8rem;
-  color: var(--text-soft, #5c5c56);
-}}
-.spreadsheet-preview-tabs {{
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.2rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-subtle, #edf2f8) 72%, transparent);
-  border: 1px solid var(--border-subtle, #d5dde8);
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  backdrop-filter: blur(8px);
-}}
-.spreadsheet-tab-btn {{
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-soft, #5c5c56);
-  border-radius: 999px;
-  padding: 0.3rem 0.62rem;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  line-height: 1.1;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}}
-.spreadsheet-tab-btn:hover {{
-  background: color-mix(in srgb, var(--surface-bg, #ffffff) 72%, transparent);
-  color: var(--text-main, #1a1a18);
-}}
-.spreadsheet-tab-btn[data-active="true"] {{
-  background: var(--surface-bg, #ffffff);
-  color: var(--text-main, #1a1a18);
-  border-color: var(--border-subtle, #d5dde8);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--border-subtle, #d5dde8) 45%, transparent);
-}}
-.spreadsheet-tab-btn:focus-visible {{
-  outline: 2px solid var(--accent, #1f5f9b);
-  outline-offset: 2px;
-}}
-.spreadsheet-sheet {{
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  gap: 0.55rem;
-  scroll-margin-top: 5rem;
-}}
-.spreadsheet-sheet[hidden] {{
-  display: none;
-}}
-.spreadsheet-sheet[data-active="true"] {{
-  display: flex;
-}}
-.spreadsheet-sheet-head {{
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}}
-.spreadsheet-sheet-head h2 {{
-  margin: 0;
-  font-size: 0.92rem;
-  font-weight: 650;
-}}
-.spreadsheet-sheet-head p,
-.spreadsheet-sheet-range {{
-  margin: 0;
-  font-size: 0.76rem;
-  color: var(--text-soft, #5c5c56);
-}}
-.spreadsheet-table-shell {{
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--border-subtle, #d5dde8);
-  border-radius: 0.8rem;
-  background: var(--surface-bg, #ffffff);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--border-subtle, #d5dde8) 38%, transparent);
-}}
-.spreadsheet-table {{
-  width: max(100%, max-content);
-  min-width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  table-layout: fixed;
-  font-size: 0.76rem;
-}}
-.spreadsheet-table thead th,
-.spreadsheet-table tbody th,
-.spreadsheet-table td {{
-  border-right: 1px solid var(--border-subtle, #d5dde8);
-  border-bottom: 1px solid var(--border-subtle, #d5dde8);
-  padding: 0.28rem 0.4rem;
-  min-width: 4.5rem;
-  max-width: 18rem;
-  vertical-align: top;
-  white-space: pre-wrap;
-  word-break: break-word;
-}}
-.spreadsheet-table thead th {{
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: color-mix(in srgb, var(--surface-muted, #edf2f8) 78%, var(--surface-bg, #ffffff));
-  font-weight: 650;
-  text-align: center;
-  color: var(--text-main, #1a1a18);
-}}
-.spreadsheet-table tbody th {{
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: color-mix(in srgb, var(--surface-muted, #edf2f8) 78%, var(--surface-bg, #ffffff));
-  font-weight: 650;
-  text-align: right;
-  color: var(--text-main, #1a1a18);
-  min-width: 2.85rem;
-  width: 2.85rem;
-}}
-.spreadsheet-table .spreadsheet-corner {{
-  left: 0;
-  z-index: 2;
-  min-width: 2.85rem;
-  width: 2.85rem;
-}}
-.spreadsheet-table td {{
-  background: var(--surface-bg, #ffffff);
-}}
-.spreadsheet-table tr:last-child > th,
-.spreadsheet-table tr:last-child > td {{
-  border-bottom: none;
-}}
-.spreadsheet-table tr > th:last-child,
-.spreadsheet-table tr > td:last-child {{
-  border-right: none;
-}}
-.spreadsheet-empty {{
-  padding: 1rem 1.1rem;
-  border: 1px dashed var(--border-subtle, #d5dde8);
-  border-radius: 0.75rem;
-  color: var(--text-soft, #5c5c56);
-  background: color-mix(in srgb, var(--surface-subtle, #edf2f8) 40%, transparent);
-}}
-@media (max-width: 840px) {{
-  .spreadsheet-preview {{
-    padding: 0.75rem;
-  }}
-
-  .spreadsheet-sheet-head {{
-    flex-direction: column;
-    align-items: flex-start;
-  }}
-}}
-</style>
-<title>{}</title>"#,
-        preview_srcdoc_csp_meta(),
-        title
-    );
-
-    if let Some(head_end) = html.find("</head>") {
-        let mut decorated = String::with_capacity(html.len() + injection.len());
-        decorated.push_str(&html[..head_end]);
-        decorated.push_str(&injection);
-        decorated.push_str(&html[head_end..]);
-        return decorated;
-    }
-
-    format!("{injection}{html}")
-}
-
-fn build_spreadsheet_preview_script(sheet_count: usize) -> String {
-    let mut script = String::from(
-        r#"<script>
-(function () {
-  function setActive(root, sheetId) {
-    var tabs = Array.from(root.querySelectorAll('[data-spreadsheet-tab]'));
-    var sheets = Array.from(root.querySelectorAll('[data-spreadsheet-sheet]'));
-
-    tabs.forEach(function (tab) {
-      var isActive = tab.dataset.sheetId === sheetId;
-      tab.dataset.active = isActive ? 'true' : 'false';
-      tab.setAttribute('aria-current', isActive ? 'true' : 'false');
-    });
-
-    sheets.forEach(function (sheet) {
-      var isActive = sheet.dataset.sheetId === sheetId;
-      sheet.dataset.active = isActive ? 'true' : 'false';
-      sheet.hidden = !isActive;
-    });
-  }
-
-  var root = document.querySelector('[data-spreadsheet-preview]');
-  if (!root) return;
-
-  root.addEventListener('click', function (event) {
-    var tab = event.target.closest('[data-spreadsheet-tab]');
-    if (!tab || !root.contains(tab)) return;
-    event.preventDefault();
-    setActive(root, tab.dataset.sheetId);
-  });
-
-  var initial = root.querySelector('[data-spreadsheet-tab][data-active="true"]') || root.querySelector('[data-spreadsheet-tab]');
-  if (initial) {
-    setActive(root, initial.dataset.sheetId);
-  }
-})();
-</script>"#,
-    );
-    if sheet_count == 0 {
-        script.clear();
-    }
-    script
-}
-
-fn render_spreadsheet_preview_html_sync(path: String) -> Result<String> {
-    let root = active_workspace_root()?;
-    let pb = normalize_existing_path(&path)?;
-    ensure_within_root(&root, &pb)?;
-    spreadsheet_input_format_for_path(&pb).ok_or_else(|| {
-        AppError::InvalidOperation("Preview unavailable for this file format.".to_string())
-    })?;
-
-    let mut workbook = open_workbook_auto(&pb)
-        .map_err(|err| AppError::InvalidOperation(format!("Spreadsheet preview failed: {err}")))?;
-
-    let sheet_names = workbook.sheet_names().to_owned();
-    if sheet_names.is_empty() {
-        return Err(AppError::InvalidOperation(
-            "Spreadsheet preview failed: no sheets were found.".to_string(),
-        ));
-    }
-
-    let mut html = String::new();
-    html.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>");
-    html.push_str(
-        "<div class=\"spreadsheet-preview-shell\"><main class=\"spreadsheet-preview\" data-spreadsheet-preview>",
-    );
-    html.push_str(&format!(
-        "<header class=\"spreadsheet-preview-head\"><div><h1>{}</h1><p>{} sheet{}</p></div></header>",
-        escape_html(
-            pb.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Spreadsheet preview")
-        ),
-        sheet_names.len(),
-        if sheet_names.len() == 1 { "" } else { "s" }
-    ));
-    html.push_str("<nav class=\"spreadsheet-preview-tabs\" aria-label=\"Spreadsheet sheets\">");
-
-    let mut rendered_sheets = Vec::new();
-    for (index, sheet_name) in sheet_names.iter().enumerate() {
-        let sheet_label = escape_html(sheet_name);
-        html.push_str(&format!(
-            "<button type=\"button\" class=\"spreadsheet-tab-btn\" data-spreadsheet-tab data-sheet-id=\"sheet-{index}\"{}>{sheet_label}</button>",
-            if index == 0 { " data-active=\"true\" aria-current=\"true\"" } else { "" }
-        ));
-
-        match workbook.worksheet_range(sheet_name) {
-            Ok(range) => rendered_sheets.push(render_spreadsheet_sheet_html(index, sheet_name, &range)),
-            Err(err) => rendered_sheets.push(format!(
-                "<section class=\"spreadsheet-sheet\" data-spreadsheet-sheet data-sheet-id=\"sheet-{index}\" data-active=\"{}\"{}><div class=\"spreadsheet-empty\">Could not load this sheet: {}</div></section>",
-                if index == 0 { "true" } else { "false" },
-                if index == 0 { "" } else { " hidden" },
-                escape_html(&err.to_string())
-            )),
-        }
-    }
-
-    html.push_str("</nav>");
-    html.push_str("<div class=\"spreadsheet-sheets\">");
-    for sheet_html in rendered_sheets {
-        html.push_str(&sheet_html);
-    }
-    html.push_str("</div></main></div>");
-    html.push_str(&build_spreadsheet_preview_script(sheet_names.len()));
-    html.push_str("</body></html>");
-    let decorated = decorate_spreadsheet_preview_html(html, "Spreadsheet preview");
-    Ok(decorated)
-}
-
-#[tauri::command]
-pub async fn render_spreadsheet_preview_html(path: String) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || render_spreadsheet_preview_html_sync(path))
-        .await
-        .map_err(|_| AppError::OperationFailed)?
-}
-
-pub(crate) fn pandoc_input_format_for_path(path: &Path) -> Option<&'static str> {
+fn pandoc_input_format_for_path(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
         "docx" => Some("docx"),
@@ -581,13 +32,9 @@ pub(crate) fn pandoc_input_format_for_path(path: &Path) -> Option<&'static str> 
     }
 }
 
-pub(crate) fn unwrap_pandoc_list_blockquotes(html: String) -> String {
+fn unwrap_pandoc_list_blockquotes(html: String) -> String {
     html.replace("<li><blockquote><p>", "<li><p>")
         .replace("</p></blockquote></li>", "</p></li>")
-}
-
-pub(crate) fn preview_srcdoc_csp_meta() -> &'static str {
-    r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self' data:; media-src data:">"#
 }
 
 fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
@@ -655,7 +102,7 @@ fn inject_into_head(html: &str, injection: &str) -> Option<String> {
 /// pandoc HTML output can be split back into pages. Pandoc itself flattens
 /// `<w:br w:type="page"/>` into a plain `<br />`, indistinguishable from a
 /// soft line break, so the breaks must be marked before conversion.
-pub(crate) const PAGE_BREAK_SENTINEL: char = '\u{E000}';
+const PAGE_BREAK_SENTINEL: char = '\u{E000}';
 
 /// Returns the bounds of the next `<w:br .../>` or `<w:lastRenderedPageBreak/>`
 /// tag in `remainder`, if any.
@@ -684,7 +131,7 @@ fn is_page_break_tag(tag: &str) -> bool {
 /// Replaces every page-break tag in `document.xml` with a standalone sentinel
 /// paragraph. The surrounding run/paragraph are closed and reopened so the
 /// XML stays valid. Returns the transformed XML and the number of breaks.
-pub(crate) fn inject_page_break_sentinels(xml: &str) -> (String, usize) {
+fn inject_page_break_sentinels(xml: &str) -> (String, usize) {
     let sentinel_para = format!(
         "</w:r></w:p><w:p><w:r><w:t xml:space=\"preserve\">{PAGE_BREAK_SENTINEL}</w:t></w:r></w:p><w:p><w:r>"
     );
@@ -736,7 +183,7 @@ fn xml_attr_u32(tag: &str, name: &str) -> Option<u32> {
 /// Extracts the page size in CSS px (96dpi) from `<w:pgSz w:w=".." w:h=".."/>`
 /// tags. The last one wins: it belongs to the body-level `<w:sectPr>`.
 /// 1 twip = 1/1440 inch, so px = twips / 15.
-pub(crate) fn parse_pg_sz_px(xml: &str) -> Option<(u32, u32)> {
+fn parse_pg_sz_px(xml: &str) -> Option<(u32, u32)> {
     let mut result = None;
     let mut rest = xml;
     while let Some(pos) = rest.find("<w:pgSz") {
@@ -752,7 +199,7 @@ pub(crate) fn parse_pg_sz_px(xml: &str) -> Option<(u32, u32)> {
 }
 
 /// Page size (width, height) in CSS px of a docx, from its document.xml.
-pub(crate) fn docx_page_size_px(path: &Path) -> Result<Option<(u32, u32)>> {
+fn docx_page_size_px(path: &Path) -> Result<Option<(u32, u32)>> {
     let file = fs::File::open(path)?;
     let mut archive = ZipArchive::new(file)
         .map_err(|err| AppError::InvalidOperation(format!("Could not read DOCX archive: {err}")))?;
@@ -793,7 +240,7 @@ fn wrap_body_contents(html: &str, page_size: Option<(u32, u32)>) -> Option<Strin
     Some(wrapped)
 }
 
-pub(crate) fn decorate_pandoc_html(html: String, title: &str, page_size: Option<(u32, u32)>) -> String {
+fn decorate_pandoc_html(html: String, title: &str, page_size: Option<(u32, u32)>) -> String {
     let injection = format!(
         r#"{}<style>
 html {{
@@ -1022,14 +469,14 @@ fn pandoc_binary_candidates() -> Vec<PathBuf> {
     candidates
 }
 
-pub(crate) fn resolve_pandoc_binary() -> Option<PathBuf> {
+fn resolve_pandoc_binary() -> Option<PathBuf> {
     pandoc_binary_candidates()
         .into_iter()
         .find(|candidate| candidate.is_file())
 }
 
 /// Removes the temporary docx copy when dropped.
-pub(crate) struct TempDocxGuard(PathBuf);
+struct TempDocxGuard(PathBuf);
 
 impl Drop for TempDocxGuard {
     fn drop(&mut self) {
@@ -1040,7 +487,7 @@ impl Drop for TempDocxGuard {
 /// When the docx contains page breaks, writes a temporary copy of it with a
 /// sentinel paragraph injected at each break and returns its path. The
 /// original file is never modified. Returns `None` when there are no breaks.
-pub(crate) fn docx_with_page_break_sentinels(path: &Path) -> Result<Option<(PathBuf, TempDocxGuard)>> {
+fn docx_with_page_break_sentinels(path: &Path) -> Result<Option<(PathBuf, TempDocxGuard)>> {
     use std::io::Write as _;
 
     let file = fs::File::open(path)?;
@@ -1104,7 +551,7 @@ pub(crate) fn docx_with_page_break_sentinels(path: &Path) -> Result<Option<(Path
     Ok(Some((temp_path.clone(), TempDocxGuard(temp_path))))
 }
 
-pub(crate) fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
+fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
     let root = active_workspace_root()?;
     let pb = normalize_existing_path(&path)?;
     ensure_within_root(&root, &pb)?;
@@ -1166,4 +613,239 @@ pub async fn render_pandoc_preview_html(path: String) -> Result<String> {
     tauri::async_runtime::spawn_blocking(move || render_pandoc_preview_html_sync(path))
         .await
         .map_err(|_| AppError::OperationFailed)?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+    use crate::{activate_test_workspace, fs_test_dir};
+
+    #[test]
+    fn pandoc_input_format_maps_supported_extensions() {
+        assert_eq!(
+            pandoc_input_format_for_path(Path::new("report.docx")),
+            Some("docx")
+        );
+        assert_eq!(pandoc_input_format_for_path(Path::new("sheet.xlsx")), None);
+        assert_eq!(
+            pandoc_input_format_for_path(Path::new("notes.odt")),
+            Some("odt")
+        );
+        assert_eq!(pandoc_input_format_for_path(Path::new("image.png")), None);
+    }
+
+    #[test]
+    fn preview_srcdoc_csp_meta_allows_inline_preview_assets() {
+        let csp = preview_srcdoc_csp_meta();
+
+        assert!(csp.contains("style-src 'unsafe-inline'"));
+        assert!(csp.contains("script-src 'unsafe-inline'"));
+        assert!(csp.contains("img-src 'self' data:"));
+        assert!(csp.contains("media-src data:"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_injects_preview_csp_meta() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><main>Preview</main></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview", None);
+
+        assert!(decorated.contains("http-equiv=\"Content-Security-Policy\""));
+        assert!(decorated.contains("style-src 'unsafe-inline'"));
+        assert!(decorated.contains("script-src 'unsafe-inline'"));
+        assert!(decorated.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
+        assert!(decorated.contains("<title>Preview</title>"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_handles_body_attributes() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body class=\"doc\" data-kind=\"pandoc\"><main>Preview</main></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview", None);
+
+        assert!(decorated.contains("<body class=\"doc\" data-kind=\"pandoc\"><div class=\"pandoc-preview-shell\"><article class=\"pandoc-preview\">"));
+        assert!(decorated.contains("<main>Preview</main>"));
+        assert!(decorated.contains("</article></div></body>"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_renders_white_page_without_preserved_whitespace() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><p>Hello</p></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview", None);
+
+        // The preview reads as a white sheet of paper on a muted backdrop.
+        assert!(decorated.contains("background: #ffffff;"));
+        assert!(decorated.contains("box-shadow:"));
+        assert!(decorated.contains("padding: 3rem 4rem;"));
+        // Pandoc's standalone template sets body { max-width: 36em; padding: 50px };
+        // the html body override keeps the sheet full-width and centered.
+        assert!(decorated.contains("html body {"));
+        assert!(decorated.contains("max-width: none;"));
+        assert!(decorated.contains("scrollbar-gutter: stable both-edges;"));
+        // Pandoc emits one block per source line; preserving whitespace would
+        // turn each of those newlines into an extra rendered blank line.
+        assert!(!decorated.contains("white-space: pre-wrap"));
+        assert!(!decorated.contains("white-space: break-spaces"));
+        assert!(decorated.contains("overflow-wrap: break-word;"));
+    }
+
+    #[test]
+    fn inject_page_break_sentinels_marks_page_breaks_only() {
+        let xml = "<w:p><w:r><w:t>a</w:t><w:br w:type=\"page\"/><w:br/><w:lastRenderedPageBreak/><w:t>b</w:t></w:r></w:p>";
+
+        let (output, count) = inject_page_break_sentinels(xml);
+
+        assert_eq!(count, 2);
+        assert_eq!(output.matches(PAGE_BREAK_SENTINEL).count(), 2);
+        // Soft line breaks are preserved untouched.
+        assert!(output.contains("<w:br/>"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_splits_body_into_pages_on_sentinels() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><p>one</p><p>\u{E000}</p><p>two</p><p>\u{E000}</p></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview", None);
+
+        assert_eq!(decorated.matches("<article class=\"pandoc-preview\">").count(), 2);
+        assert_eq!(decorated.matches("<div class=\"pandoc-preview-shell\">").count(), 1);
+        assert!(decorated.contains("<p>one</p>"));
+        assert!(decorated.contains("<p>two</p>"));
+        assert!(!decorated.contains(PAGE_BREAK_SENTINEL));
+    }
+
+    #[test]
+    fn docx_with_page_break_sentinels_writes_temp_copy_without_touching_original() {
+        let dir = fs_test_dir();
+        let docx = dir.join("sample.docx");
+        let document_xml = b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p></w:body></w:document>";
+        {
+            let file = fs::File::create(&docx).expect("create docx");
+            let mut zip = ZipWriter::new(file);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).expect("start entry");
+            zip.write_all(document_xml).expect("write entry");
+            zip.finish().expect("finish zip");
+        }
+
+        let (temp_path, guard) = docx_with_page_break_sentinels(&docx)
+            .expect("sentinel pass")
+            .expect("docx has a page break");
+
+        assert!(temp_path.exists());
+        assert_ne!(temp_path, docx);
+        let temp_file = fs::File::open(&temp_path).expect("open temp docx");
+        let mut archive = ZipArchive::new(temp_file).expect("open temp zip");
+        let mut xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .expect("read document.xml")
+            .read_to_string(&mut xml)
+            .expect("decode xml");
+        assert!(xml.contains(PAGE_BREAK_SENTINEL));
+        assert!(!xml.contains("w:type=\"page\""));
+
+        drop(guard);
+        assert!(!temp_path.exists());
+
+        // The original file still contains the untouched page break.
+        let original = fs::File::open(&docx).expect("open original docx");
+        let mut archive = ZipArchive::new(original).expect("open original zip");
+        let mut xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .expect("read original document.xml")
+            .read_to_string(&mut xml)
+            .expect("decode original xml");
+        assert!(xml.contains("w:type=\"page\""));
+        assert!(!xml.contains(PAGE_BREAK_SENTINEL));
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn docx_with_page_break_sentinels_returns_none_without_breaks() {
+        let dir = fs_test_dir();
+        let docx = dir.join("plain.docx");
+        let document_xml = b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:br/></w:r></w:p></w:body></w:document>";
+        {
+            let file = fs::File::create(&docx).expect("create docx");
+            let mut zip = ZipWriter::new(file);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).expect("start entry");
+            zip.write_all(document_xml).expect("write entry");
+            zip.finish().expect("finish zip");
+        }
+
+        assert!(docx_with_page_break_sentinels(&docx).expect("sentinel pass").is_none());
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn parse_pg_sz_px_reads_last_page_size_in_px() {
+        // Section-level pgSz first, body-level last (wins). 12240x15840 twips
+        // = US Letter = 816x1056 px at 96dpi.
+        let xml = "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>\
+                   <w:sectPr><w:pgSz w:h=\"15840\" w:w=\"12240\"/></w:sectPr>";
+        assert_eq!(parse_pg_sz_px(xml), Some((816, 1056)));
+        assert_eq!(parse_pg_sz_px("<w:body/>"), None);
+    }
+
+    #[test]
+    fn mermaid_docx_fixture_exposes_letter_page_size() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docx/mermaid.docx");
+        if !fixture.exists() {
+            return;
+        }
+
+        assert_eq!(
+            docx_page_size_px(&fixture).expect("page size"),
+            Some((816, 1056))
+        );
+    }
+
+    #[test]
+    fn mermaid_docx_fixture_renders_with_page_metrics_and_no_explicit_breaks() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docx/mermaid.docx");
+        if !fixture.exists() || resolve_pandoc_binary().is_none() {
+            return;
+        }
+
+        let workspace = fixture
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .expect("src-tauri dir")
+            .to_path_buf();
+        let _guard = activate_test_workspace(&workspace);
+
+        let html = render_pandoc_preview_html_sync(fixture.to_string_lossy().to_string())
+            .expect("render fixture");
+
+        // The fixture has no explicit page breaks: one sheet, but the page
+        // metrics are embedded so the frontend can paginate by page height.
+        assert!(html.contains("data-page-w=\"816\""));
+        assert!(html.contains("data-page-h=\"1056\""));
+        assert_eq!(html.matches("<article class=\"pandoc-preview\">").count(), 1);
+        assert!(!html.contains(PAGE_BREAK_SENTINEL));
+    }
+
+    #[test]
+    fn unwrap_pandoc_list_blockquotes_removes_list_quote_wrappers() {
+        let html = "<ul><li><blockquote><p>Mode: challenge</p></blockquote></li><li><blockquote><p><strong>Rounds</strong>: 2</p></blockquote></li></ul>";
+
+        let normalized = unwrap_pandoc_list_blockquotes(html.to_string());
+
+        assert_eq!(
+            normalized,
+            "<ul><li><p>Mode: challenge</p></li><li><p><strong>Rounds</strong>: 2</p></li></ul>"
+        );
+        assert!(!normalized.contains("<blockquote>"));
+    }
 }

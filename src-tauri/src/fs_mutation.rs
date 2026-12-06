@@ -356,3 +356,171 @@ pub fn trash_entry(path: String) -> Result<String> {
     Ok(final_destination.to_string_lossy().to_string())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::editor_sync::recent_internal_write_for;
+    use crate::fs_read::read_text_file;
+    use crate::{activate_test_workspace, fs_test_dir};
+
+    #[test]
+    fn create_entry_renames_on_conflict() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        let first = create_entry(
+            root.clone(),
+            "note.md".to_string(),
+            EntryKind::File,
+            ConflictStrategy::Rename,
+        )
+        .expect("create first");
+
+        let second = create_entry(
+            root.clone(),
+            "note.md".to_string(),
+            EntryKind::File,
+            ConflictStrategy::Rename,
+        )
+        .expect("create second");
+
+        assert!(first.ends_with("note.md"));
+        assert!(second.ends_with("note (1).md"));
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn duplicate_file_creates_copy() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("doc.md");
+        fs::write(&source, "hello").expect("write source");
+
+        let duplicated = duplicate_entry(
+            source.to_string_lossy().to_string(),
+            ConflictStrategy::Rename,
+        )
+        .expect("duplicate");
+
+        let copied_content = read_text_file(duplicated).expect("read duplicated");
+        assert_eq!(copied_content, "hello");
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn move_entry_renames_on_conflict() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("a.md");
+        let destination_dir = dir.join("dest");
+
+        fs::create_dir_all(&destination_dir).expect("create dest");
+        fs::write(&source, "a").expect("write source");
+        fs::write(destination_dir.join("a.md"), "existing").expect("write existing");
+
+        let moved = move_entry(
+            source.to_string_lossy().to_string(),
+            destination_dir.to_string_lossy().to_string(),
+            ConflictStrategy::Rename,
+        )
+        .expect("move");
+
+        assert!(moved.ends_with("a (1).md"));
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn trash_entry_moves_file_to_trash_folder() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("to-delete.md");
+        fs::write(&source, "delete me").expect("write source");
+
+        let trashed = trash_entry(source.to_string_lossy().to_string()).expect("trash");
+
+        assert!(trashed.contains(".tomosona-trash"));
+        assert!(PathBuf::from(trashed).exists());
+        assert!(!source.exists());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn rename_entry_changes_name() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("old.md");
+        fs::write(&source, "content").expect("write source");
+
+        let renamed = rename_entry(
+            source.to_string_lossy().to_string(),
+            "new.md".to_string(),
+            ConflictStrategy::Rename,
+        )
+        .expect("rename");
+
+        assert!(renamed.ends_with("new.md"));
+        assert!(!source.exists());
+        assert!(recent_internal_write_for(&renamed).is_some());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn rename_entry_rejects_invalid_name_characters() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("old.md");
+        fs::write(&source, "content").expect("write source");
+
+        let result = rename_entry(
+            source.to_string_lossy().to_string(),
+            "bad:name.md".to_string(),
+            ConflictStrategy::Rename,
+        );
+
+        assert!(result.is_err());
+        assert!(source.exists());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn create_entry_rejects_reserved_windows_names() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        let result = create_entry(
+            root,
+            "CON".to_string(),
+            EntryKind::File,
+            ConflictStrategy::Fail,
+        );
+
+        assert!(result.is_err());
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn copy_entry_works_for_files() {
+        let dir = fs_test_dir();
+        let _guard = activate_test_workspace(&dir);
+        let source = dir.join("a.md");
+        let target_dir = dir.join("sub");
+        fs::create_dir_all(&target_dir).expect("create sub");
+        fs::write(&source, "content").expect("write source");
+
+        let copied = copy_entry(
+            source.to_string_lossy().to_string(),
+            target_dir.to_string_lossy().to_string(),
+            ConflictStrategy::Fail,
+        )
+        .expect("copy");
+
+        let text = read_text_file(copied).expect("read copied");
+        assert_eq!(text, "content");
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+}
