@@ -118,20 +118,27 @@ ${rootVars}
 html {
   color-scheme: ${theme.colorScheme};
   background: var(--surface-muted, var(--app-bg, #e8ebf1));
+  scrollbar-gutter: stable both-edges;
 }
-body {
+/* html body (not plain body) so these beat pandoc's own template styles,
+   which set body { max-width: 36em; padding: 50px; margin: 0 auto; }. */
+html body {
   margin: 0;
+  padding: 0;
+  max-width: none;
   background: var(--surface-muted, var(--app-bg, #e8ebf1));
   color: var(--text-main, #1a1a18);
   font-family: Calibri, Carlito, var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
   line-height: 1.4;
+  -webkit-hyphens: none;
+  hyphens: none;
   -webkit-font-variant-ligatures: none;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0;
 }
 .pandoc-preview-shell {
   margin: 0;
-  padding: 2.5rem 1.25rem 3rem;
+  padding: 0.5rem 1.25rem 2rem;
 }
 .pandoc-preview {
   width: 800px;
@@ -139,7 +146,7 @@ body {
   box-sizing: border-box;
   padding: 3rem 4rem;
   position: relative;
-  min-height: calc(100vh - 5.5rem);
+  min-height: calc(100vh - 2.5rem);
   background: #ffffff;
   color: #1a1a18;
   border-radius: 3px;
@@ -324,12 +331,12 @@ body {
 }
 @media (max-width: 840px) {
   .pandoc-preview-shell {
-    padding: 0.75rem 0.5rem 1.5rem;
+    padding: 0.5rem 0.5rem 1.5rem;
   }
 
   .pandoc-preview {
     width: 100%;
-    min-height: calc(100vh - 2.25rem);
+    min-height: calc(100vh - 2rem);
     padding: 1.5rem 1.25rem;
   }
 }

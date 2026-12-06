@@ -1389,28 +1389,34 @@ fn decorate_pandoc_html(html: String, title: &str) -> String {
         r#"{}<style>
 html {{
   background: #e8ebf1;
+  scrollbar-gutter: stable both-edges;
 }}
-body {{
+/* html body (not plain body) so these beat pandoc's own template styles,
+   which set body {{ max-width: 36em; padding: 50px; margin: 0 auto; }}. */
+html body {{
   margin: 0;
   padding: 0;
+  max-width: none;
   background: #e8ebf1;
   color: #1a1a18;
   font-family: Calibri, Carlito, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.4;
+  -webkit-hyphens: none;
+  hyphens: none;
   -webkit-font-variant-ligatures: none;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0;
 }}
 .pandoc-preview-shell {{
   margin: 0;
-  padding: 2.5rem 1.25rem 3rem;
+  padding: 0.5rem 1.25rem 2rem;
 }}
 .pandoc-preview {{
   width: 800px;
   margin: 0 auto;
   box-sizing: border-box;
   padding: 3rem 4rem;
-  min-height: calc(100vh - 5.5rem);
+  min-height: calc(100vh - 2.5rem);
   background: #ffffff;
   color: #1a1a18;
   border-radius: 3px;
@@ -1547,11 +1553,11 @@ body {{
 }}
 @media (max-width: 840px) {{
 .pandoc-preview-shell {{
-  padding: 0.75rem 0.5rem 1.5rem;
+  padding: 0.5rem 0.5rem 1.5rem;
 }}
 .pandoc-preview {{
   width: 100%;
-  min-height: calc(100vh - 2.25rem);
+  min-height: calc(100vh - 2rem);
   padding: 1.5rem 1.25rem;
 }}
 }}
@@ -1559,7 +1565,7 @@ body {{
 html {{
   background: #14171d;
 }}
-body {{
+html body {{
   background: #14171d;
 }}
 .pandoc-preview {{
@@ -2240,6 +2246,11 @@ mod tests {
         assert!(decorated.contains("background: #ffffff;"));
         assert!(decorated.contains("box-shadow:"));
         assert!(decorated.contains("padding: 3rem 4rem;"));
+        // Pandoc's standalone template sets body { max-width: 36em; padding: 50px };
+        // the html body override keeps the sheet full-width and centered.
+        assert!(decorated.contains("html body {"));
+        assert!(decorated.contains("max-width: none;"));
+        assert!(decorated.contains("scrollbar-gutter: stable both-edges;"));
         // Pandoc emits one block per source line; preserving whitespace would
         // turn each of those newlines into an extra rendered blank line.
         assert!(!decorated.contains("white-space: pre-wrap"));
