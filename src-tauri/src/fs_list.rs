@@ -2,8 +2,6 @@
 //!
 //! Extracted from fs_ops.rs to keep that module focused on workspace/external commands.
 
-#[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
 use std::{fs, path::Path};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -13,6 +11,7 @@ use crate::fs_ops::{
     ensure_within_root, normalize_existing_dir, DB_FILE_NAME,
     GITIGNORE_FILE_NAME, INTERNAL_DIR_NAME, TOMOSONA_IGNORE_FILE_NAME, TRASH_DIR_NAME, TreeNode,
 };
+use crate::workspace_paths::is_windows_hidden;
 use crate::{active_workspace_root, AppError, Result};
 
 pub(crate) fn is_markdown_file(path: &Path) -> bool {
@@ -34,18 +33,6 @@ pub(crate) fn should_skip_file(path: &Path) -> bool {
 
 pub(crate) fn should_skip_dir_name(name: &str) -> bool {
     name == TRASH_DIR_NAME || name == INTERNAL_DIR_NAME
-}
-
-#[cfg(windows)]
-pub(crate) fn is_windows_hidden(path: &Path) -> bool {
-    fs::metadata(path)
-        .map(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
-        .unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-pub(crate) fn is_windows_hidden(_path: &Path) -> bool {
-    false
 }
 
 pub(crate) fn build_ignore_matcher(root: &Path) -> Option<Gitignore> {

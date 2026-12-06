@@ -3,8 +3,6 @@
 //! modules (fs_list, fs_mutation, fs_read, fs_preview, note_extraction) so
 //! the Tauri command surface keeps a single import path.
 
-#[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -35,8 +33,6 @@ pub(crate) const INTERNAL_DIR_NAME: &str = ".tomosona";
 pub(crate) const DB_FILE_NAME: &str = "tomosona.sqlite";
 pub(crate) const GITIGNORE_FILE_NAME: &str = ".gitignore";
 pub(crate) const TOMOSONA_IGNORE_FILE_NAME: &str = ".tomosonaignore";
-#[cfg(windows)]
-const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TreeNode {
