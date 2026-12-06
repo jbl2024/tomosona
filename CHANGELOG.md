@@ -1,5 +1,10 @@
 # Changelog
 
+## [20261206.5] - 2026-12-06
+
+### Fixed
+- fix(fs): deduplicate is_windows_hidden and drop dead FILE_ATTRIBUTE_HIDDEN from fs_ops (c2a562db)
+
 ## [20261206.4] - 2026-12-06
 
 ### Changed
