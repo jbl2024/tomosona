@@ -28,11 +28,12 @@ export function createWorkspaceMutationScheduler(
   let queue = Promise.resolve()
 
   function schedule<T>(task: () => Promise<T> | T): Promise<T> {
-    const run = queue.catch(() => undefined).then(async () => {
+    const run = queue.then(async () => {
       await yieldToBrowser()
       return await task()
     })
-    queue = run.then(() => undefined, () => undefined)
+    // Absorb the failure here so the next task still runs, but log it first.
+    queue = run.then(() => undefined, (err) => { console.warn('[mutation-scheduler] task failed', err) })
     return run
   }
 

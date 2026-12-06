@@ -130,6 +130,7 @@ import { useAppShellLaunchpad } from './composables/useAppShellLaunchpad'
 import { PALETTE_ACTION_PRIORITY, useAppShellPaletteActions } from './composables/useAppShellPaletteActions'
 import { useAppShellEntryActions } from './composables/useAppShellEntryActions'
 import { useAppShellModals } from './composables/useAppShellModals'
+import { useAppShellModalState } from './composables/useAppShellModalState'
 import { useAppShellOpenFlow, type RefreshBacklinksOptions } from './composables/useAppShellOpenFlow'
 import { useAppShellPersistence } from './composables/useAppShellPersistence'
 import { useAppShellChromeRuntime } from './composables/useAppShellChromeRuntime'
@@ -238,44 +239,44 @@ const {
 loadEditorRulerPreference()
 const isMacOs = typeof navigator !== 'undefined' && /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform || navigator.userAgent)
 
-const quickOpenVisible = ref(false)
-const terminalVisible = ref(false)
 const terminalPanel = ref<IntegratedTerminalPanelExposed | null>(null)
-const quickOpenQuery = ref('')
-const quickOpenActiveIndex = ref(0)
-const themePickerVisible = ref(false)
-const themePickerQuery = ref('')
-const themePickerActiveIndex = ref(0)
-const themePickerHasPreview = ref(false)
-const settingsModalVisible = ref(false)
 const editorRef = ref<EditorViewExposed | null>(null)
 const explorerRef = ref<ExplorerTreeExposed | null>(null)
 const topbarRef = ref<AppShellChromeSurfaceExposed | null>(null)
 const propertiesPreview = ref<PropertyPreviewRow[]>([])
 const propertyParseErrorCount = ref(0)
 const virtualDocs = ref<Record<string, VirtualDoc>>({})
-const overflowMenuOpen = ref(false)
-const closeOverflowMenu = () => {
-  overflowMenuOpen.value = false
-}
-const editorZoom = ref(1)
-const newFileModalVisible = ref(false)
-const newFilePathInput = ref('')
-const newFileModalError = ref('')
-const newFileTemplatePath = ref('')
-const newFolderModalVisible = ref(false)
-const newFolderPathInput = ref('')
-const newFolderModalError = ref('')
-const openDateModalVisible = ref(false)
-const openDateInput = ref('')
-const openDateModalError = ref('')
-const spellcheckDictionaryModalVisible = ref(false)
-const designSystemDebugVisible = ref(false)
-const shortcutsModalVisible = ref(false)
-const aboutModalVisible = ref(false)
-const workspaceSetupWizardVisible = ref(false)
-const workspaceSetupWizardBusy = ref(false)
-const shortcutsFilterQuery = ref('')
+const {
+  quickOpenVisible,
+  terminalVisible,
+  quickOpenQuery,
+  quickOpenActiveIndex,
+  themePickerVisible,
+  themePickerQuery,
+  themePickerActiveIndex,
+  themePickerHasPreview,
+  settingsModalVisible,
+  overflowMenuOpen,
+  closeOverflowMenu,
+  editorZoom,
+  newFileModalVisible,
+  newFilePathInput,
+  newFileModalError,
+  newFileTemplatePath,
+  newFolderModalVisible,
+  newFolderPathInput,
+  newFolderModalError,
+  openDateModalVisible,
+  openDateInput,
+  openDateModalError,
+  spellcheckDictionaryModalVisible,
+  designSystemDebugVisible,
+  shortcutsModalVisible,
+  aboutModalVisible,
+  workspaceSetupWizardVisible,
+  workspaceSetupWizardBusy,
+  shortcutsFilterQuery,
+} = useAppShellModalState()
 
 function openIntegratedTerminal() {
   if (!filesystem.hasWorkspace.value) {

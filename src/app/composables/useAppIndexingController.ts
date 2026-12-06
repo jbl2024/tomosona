@@ -2,6 +2,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, ref, type Ref } from 'vu
 import type { IndexLogEntry, IndexOverviewStats } from '../../shared/api/apiTypes'
 import { buildIndexActivityRows, type IndexActivityRow, type IndexLogFilter } from '../lib/indexActivity'
 import { formatTimestamp } from '../lib/appShellPaths'
+import { debugLog } from '../../shared/lib/debugLog'
 
 /**
  * Module: useAppIndexingController
@@ -442,7 +443,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
     if (!indexingShellPort.workingFolderPath.value) return
     const generationAtStart = reindexGeneration
     reindexWorkerRunning = true
-    console.info('[index] background:worker:start', { queued: pendingReindexCount.value })
+    debugLog.info('[index] background:worker:start', { queued: pendingReindexCount.value })
     indexRunKind.value = 'background'
     indexRunPhase.value = 'indexing_files'
     indexRunCompleted.value = 0
@@ -481,7 +482,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
       if (reindexGeneration !== generationAtStart) return
       if (pendingReindexPaths.size > 0) {
         indexingShellPort.indexingState.value = 'out_of_sync'
-        console.info('[index] background:worker:restart', { queued: pendingReindexPaths.size })
+        debugLog.info('[index] background:worker:restart', { queued: pendingReindexPaths.size })
         void runReindexWorker()
         return
       }
@@ -493,7 +494,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
         indexRunPhase.value = 'done'
         indexRunMessage.value = ''
         indexRunLastFinishedAt.value = Date.now()
-        console.info('[index] background:worker:done', {
+        debugLog.info('[index] background:worker:done', {
           indexed: indexRunCompleted.value,
           total: indexRunTotal.value
         })
@@ -538,7 +539,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
   function removeMarkdownFromIndexInBackground(path: string) {
     if (!path.trim()) return
     void indexingApiPort.removeMarkdownFileFromIndex(path).then(() => {
-      console.info('[index] background:remove:done', { path })
+      debugLog.info('[index] background:remove:done', { path })
       void indexingSurfacePort.refreshBacklinks()
     }).catch((err) => {
       console.warn('[index] background:remove:error', {
@@ -566,7 +567,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
     indexFinalizeTotal.value = 0
     indexRunMessage.value = ''
     indexingShellPort.indexingState.value = 'indexing'
-    console.info('[index] rebuild:start')
+    debugLog.info('[index] rebuild:start')
     try {
       const result = await indexingApiPort.rebuildWorkspaceIndex()
       indexRunTotal.value = result.indexed_files
@@ -583,7 +584,7 @@ export function useAppIndexingController(options: UseAppIndexingControllerOption
       indexingShellPort.indexingState.value = 'indexed'
       indexRunPhase.value = 'done'
       indexRunLastFinishedAt.value = Date.now()
-      console.info('[index] rebuild:done', { indexed: result.indexed_files })
+      debugLog.info('[index] rebuild:done', { indexed: result.indexed_files })
       indexingUiEffectsPort?.notifySuccess?.(`Index rebuilt (${result.indexed_files} file${result.indexed_files === 1 ? '' : 's'}).`)
     } catch (err) {
       indexingShellPort.indexingState.value = 'out_of_sync'

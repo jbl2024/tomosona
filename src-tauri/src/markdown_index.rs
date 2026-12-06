@@ -636,3 +636,131 @@ pub(crate) fn remove_markdown_file_from_index_sync(path: String) -> Result<()> {
     log_index(&format!("reindex:removed path={path_for_db}"));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn reindex_then_search_finds_indexed_content() {
+        let dir = std::env::temp_dir().join(format!(
+            "tomosona-mdindex-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = crate::workspace_test_guard();
+        crate::set_active_workspace(&dir.to_string_lossy()).unwrap();
+
+        // Write a markdown note with distinctive content.
+        let note_path = dir.join("test-note.md");
+        fs::write(&note_path, "# Hello\n\nThis note mentions quasarword uniquely.\n").unwrap();
+
+        // Index it into the SQLite FTS index.
+        reindex_markdown_file_lexical_sync(note_path.to_string_lossy().to_string()).unwrap();
+
+        // Query the index via the FTS search path.
+        let hits = crate::search_index::fts_search_sync("quasarword".to_string()).unwrap();
+        assert!(!hits.is_empty(), "FTS search should find the indexed note");
+        assert!(hits.iter().any(|h| h.path.contains("test-note.md")));
+
+        // Cleanup.
+        crate::clear_active_workspace();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reindex_invalid_path_returns_error_not_panic() {
+        let dir = std::env::temp_dir().join(format!(
+            "tomosona-mdindex-invalid-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = crate::workspace_test_guard();
+        crate::set_active_workspace(&dir.to_string_lossy()).unwrap();
+
+        // Nonexistent file: must return Err, not panic.
+        let result = reindex_markdown_file_lexical_sync(
+            dir.join("does-not-exist.md").to_string_lossy().to_string(),
+        );
+        assert!(result.is_err());
+
+        crate::clear_active_workspace();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chunk_markdown_splits_on_headings_and_produces_anchors() {
+        let md = "# Alpha\n\nFirst paragraph.\n\n## Beta\n\nSecond paragraph.\n";
+        let chunks = chunk_markdown(md);
+        assert!(chunks.len() >= 2);
+        // Each chunk has an anchor derived from its heading.
+        assert!(chunks.iter().any(|(anchor, _)| anchor == "alpha"));
+        assert!(chunks.iter().any(|(anchor, _)| anchor == "beta"));
+        // Chunk content includes the heading text.
+        assert!(chunks.iter().any(|(_, text)| text.contains("First paragraph")));
+    }
+
+    #[test]
+    fn chunk_markdown_handles_empty_and_plain_text() {
+        assert!(chunk_markdown("").is_empty());
+        let chunks = chunk_markdown("just plain text without headings");
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks[0].1.contains("just plain text"));
+    }
+
+    #[test]
+    fn parse_note_targets_extracts_deduplicated_normalized_wikilinks() {
+        let md = "See [[Note A]] and [[Note B|alias]] and [[Note A]] again.";
+        let targets = parse_note_targets(md);
+        // Targets are normalized to lowercase keys.
+        assert!(targets.contains(&"note a".to_string()));
+        assert!(targets.contains(&"note b".to_string()));
+        // Deduplicated via HashSet.
+        assert_eq!(targets.iter().filter(|t| *t == "note a").count(), 1);
+    }
+
+    #[test]
+    fn parse_yaml_frontmatter_properties_extracts_typed_values() {
+        let md = "---\ntitle: Hello\npriority: 3\ndone: true\n---\nbody";
+        let props = parse_yaml_frontmatter_properties(md);
+        // Keys are lowercased; text values land in value_text.
+        let title = props.iter().find(|p| p.key == "title");
+        assert!(title.is_some());
+        // Text values are normalized to lowercase keys.
+        assert_eq!(title.unwrap().value_text.as_deref(), Some("hello"));
+        // Numeric values land in value_num.
+        let priority = props.iter().find(|p| p.key == "priority");
+        assert!(priority.is_some());
+        assert_eq!(priority.unwrap().value_num, Some(3.0));
+        // Boolean true lands in value_bool as 1.
+        let done = props.iter().find(|p| p.key == "done");
+        assert!(done.is_some());
+        assert_eq!(done.unwrap().value_bool, Some(1));
+    }
+
+    #[test]
+    fn parse_yaml_frontmatter_properties_returns_empty_without_frontmatter() {
+        assert!(parse_yaml_frontmatter_properties("no frontmatter").is_empty());
+    }
+
+    #[test]
+    fn strip_yaml_frontmatter_removes_leading_block() {
+        let md = "---\nkey: value\n---\nbody text";
+        assert_eq!(strip_yaml_frontmatter(md), "body text");
+        // No frontmatter: returns input unchanged.
+        assert_eq!(strip_yaml_frontmatter("plain text"), "plain text");
+    }
+
+    #[test]
+    fn normalize_wikilink_target_trims_and_lowercases() {
+        assert_eq!(normalize_wikilink_target("  My Note  "), Some("my note".to_string()));
+        assert_eq!(normalize_wikilink_target(""), None);
+    }
+}

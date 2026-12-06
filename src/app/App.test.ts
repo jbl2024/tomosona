@@ -1,0 +1,247 @@
+import { createApp, defineComponent, h, nextTick, type App as VueApp } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Mock Tauri IPC layer before any app module imports it.
+const { invoke, selectFolder, unlisten, listen } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  selectFolder: vi.fn(),
+  unlisten: vi.fn(),
+  listen: vi.fn(),
+}))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen,
+  emit: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../domains/editor/lib/tiptap/extensions/Spellcheck', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../domains/editor/lib/tiptap/extensions/Spellcheck')>()
+  // Dictionary parsing is background editor work, outside the shell wiring tested here.
+  return { ...actual, warmupSpellcheckDictionaries: vi.fn().mockResolvedValue(undefined) }
+})
+
+// Stub factory must be hoisted too, since vi.mock factories run at import time.
+const { stub } = vi.hoisted(() => ({
+  stub: (name: string) => defineComponent({
+    name,
+    inheritAttrs: false,
+    props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery'],
+    setup(props, { slots, emit }) {
+      // Exercise App's props/events contract while keeping domain views stubbed.
+      return () => h('div', {
+        'data-stub': name,
+        'data-workspace': props.workingFolderPath,
+        'data-has-workspace': String(props.hasWorkspace),
+        'data-shortcuts-filter': props.shortcutsFilterQuery,
+      }, [
+        ...(name === 'AppShellChromeSurface' ? [
+          h('button', { 'data-action': 'shortcuts', onClick: () => emit('open-shortcuts') }, 'Shortcuts'),
+          h('button', { 'data-action': 'close-workspace', onClick: () => emit('close-workspace') }, 'Close workspace'),
+        ] : []),
+        ...(name === 'AppShellWorkspaceSurface' ? [
+          h('button', { 'data-action': 'select-workspace', onClick: () => emit('select-working-folder') }, 'Open workspace'),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.shortcutsModalVisible ? [
+          h('div', { 'data-modal': 'shortcuts' }, [
+            h('input', {
+              'data-input': 'shortcuts-filter',
+              value: props.shortcutsFilterQuery,
+              onInput: (event: Event) => emit('update-shortcuts-filter-query', (event.target as HTMLInputElement).value),
+            }),
+            h('button', { 'data-action': 'close-shortcuts', onClick: () => emit('close-shortcuts') }, 'Close'),
+          ]),
+        ] : []),
+        slots.default?.(),
+        slots.center?.(),
+      ])
+    },
+  }),
+}))
+
+vi.mock('./components/panes/EditorPaneGrid.vue', () => ({
+  default: stub('EditorPaneGrid'),
+}))
+vi.mock('./components/app/AppShellChromeSurface.vue', () => ({
+  default: stub('AppShellChromeSurface'),
+}))
+vi.mock('./components/app/AppShellWorkspaceSurface.vue', () => ({
+  default: stub('AppShellWorkspaceSurface'),
+}))
+vi.mock('./components/app/WorkspaceStatusBar.vue', () => ({
+  default: stub('WorkspaceStatusBar'),
+}))
+vi.mock('./components/app/AppShellOverlays.vue', () => ({
+  default: stub('AppShellOverlays'),
+}))
+vi.mock('../shared/components/ui/PagePasswordDialog.vue', () => ({
+  default: stub('PagePasswordDialog'),
+}))
+
+import App from './App.vue'
+
+// jsdom does not implement matchMedia; App.vue reads it during setup.
+if (typeof window !== 'undefined' && !window.matchMedia) {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    onchange: null,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+}
+
+const mountedApps: VueApp[] = []
+const workspaceStorageKey = 'tomosona.working-folder.path'
+
+function mountApp() {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const app = createApp(App)
+  mountedApps.push(app)
+  app.mount(el)
+  return { app, el }
+}
+
+function click(el: HTMLElement, action: string) {
+  const button = el.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  expect(button).not.toBeNull()
+  button!.click()
+}
+
+function workspacePath(el: HTMLElement) {
+  return el.querySelector('[data-stub="AppShellWorkspaceSurface"]')?.getAttribute('data-workspace')
+}
+
+describe('App shell integration', () => {
+  beforeEach(() => {
+    invoke.mockReset()
+    selectFolder.mockReset()
+    unlisten.mockReset()
+    listen.mockReset()
+    listen.mockResolvedValue(unlisten)
+    invoke.mockImplementation(async (command: string, args?: { path?: string }) => {
+      switch (command) {
+        case 'select_working_folder': return selectFolder()
+        case 'set_working_folder': return args?.path
+        case 'list_workspace_files':
+        case 'list_markdown_files':
+        case 'list_children':
+        case 'list_favorites':
+        case 'read_index_logs': return []
+        case 'read_index_overview_stats': return { processed_notes_count: 0, workspace_notes_count: 0 }
+        default: return undefined
+      }
+    })
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    document.body.innerHTML = ''
+  })
+
+  afterEach(async () => {
+    for (const app of mountedApps.splice(0)) app.unmount()
+    await nextTick()
+    document.body.innerHTML = ''
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('restores the saved workspace during boot and disposes its listeners on unmount', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault/previous')
+    const removeListener = vi.spyOn(window, 'removeEventListener')
+    const { app, el } = mountApp()
+    await vi.waitFor(() => {
+      expect(workspacePath(el)).toBe('/vault/previous')
+      expect(invoke).toHaveBeenCalledWith('init_db')
+      expect(invoke).toHaveBeenCalledWith('list_favorites')
+    })
+    expect(el.querySelector('[data-stub="AppShellChromeSurface"]')).not.toBeNull()
+
+    app.unmount()
+    mountedApps.splice(mountedApps.indexOf(app), 1)
+    expect(unlisten).toHaveBeenCalled()
+    expect(removeListener).toHaveBeenCalledWith('page-protection-changed', expect.any(Function))
+    expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function))
+  })
+
+  it('switches workspaces through the picker and closes the active workspace', async () => {
+    selectFolder.mockResolvedValueOnce('/vault/first').mockResolvedValueOnce('/vault/second')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+
+    for (const path of ['/vault/first', '/vault/second']) {
+      click(el, 'select-workspace')
+      await vi.waitFor(() => {
+        expect(workspacePath(el)).toBe(path)
+        expect(window.localStorage.getItem(workspaceStorageKey)).toBe(path)
+        expect(invoke).toHaveBeenCalledWith('set_working_folder', { path })
+      })
+    }
+
+    click(el, 'close-workspace')
+    await vi.waitFor(() => {
+      expect(workspacePath(el)).toBe('')
+      expect(window.localStorage.getItem(workspaceStorageKey)).toBeNull()
+      expect(invoke).toHaveBeenCalledWith('clear_working_folder')
+    })
+  })
+
+  it('leaves the active workspace unchanged when the picker is canceled', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault/previous')
+    selectFolder.mockResolvedValue(null)
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('list_favorites'))
+    invoke.mockClear()
+
+    click(el, 'select-workspace')
+    await vi.waitFor(() => expect(selectFolder).toHaveBeenCalledOnce())
+    expect(workspacePath(el)).toBe('/vault/previous')
+    expect(window.localStorage.getItem(workspaceStorageKey)).toBe('/vault/previous')
+    expect(invoke).not.toHaveBeenCalledWith('set_working_folder', expect.anything())
+  })
+
+  it('opens and closes shortcuts through shell events and resets its filter on reopening', async () => {
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    expect(el.querySelector('[data-modal="shortcuts"]')).toBeNull()
+
+    click(el, 'shortcuts')
+    await nextTick()
+    const input = el.querySelector<HTMLInputElement>('[data-input="shortcuts-filter"]')!
+    expect(input).not.toBeNull()
+    input.value = 'workspace'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(el.querySelector('[data-stub="AppShellOverlays"]')?.getAttribute('data-shortcuts-filter')).toBe('workspace')
+
+    click(el, 'close-shortcuts')
+    await nextTick()
+    expect(el.querySelector('[data-modal="shortcuts"]')).toBeNull()
+    click(el, 'shortcuts')
+    await nextTick()
+    expect(el.querySelector<HTMLInputElement>('[data-input="shortcuts-filter"]')?.value).toBe('')
+  })
+
+  it('clears workspace state and persistence when opening the selected folder fails', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault/previous')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('list_favorites'))
+    const defaultInvoke = invoke.getMockImplementation()!
+    invoke.mockImplementation((command: string, args?: { path?: string }) => {
+      if (command === 'set_working_folder') return Promise.reject(new Error('Workspace unavailable'))
+      return defaultInvoke(command, args)
+    })
+    selectFolder.mockResolvedValue('/vault/unavailable')
+
+    click(el, 'select-workspace')
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('set_working_folder', { path: '/vault/unavailable' })
+      expect(workspacePath(el)).toBe('')
+      expect(window.localStorage.getItem(workspaceStorageKey)).toBeNull()
+      expect(el.querySelector('[data-stub="AppShellChromeSurface"]')?.getAttribute('data-has-workspace')).toBe('false')
+    })
+  })
+})

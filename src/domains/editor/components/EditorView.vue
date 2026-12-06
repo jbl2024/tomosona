@@ -723,7 +723,11 @@ function syncInlineTextCommands(input: InlineTextCommandInput) {
       if (normalized && !matches.some((target) => target.toLowerCase() === normalized)) {
         wikilinkResults.value.unshift({ id: `create:${query.trim()}`, label: `Create "${query.trim()}"`, target: query.trim(), isCreate: true })
       }
-    }).catch(() => { wikilinkResults.value = [] })
+    }).catch((err) => {
+      // Clear suggestions on failure — the user still has the raw query input — but log the error.
+      wikilinkResults.value = []
+      console.warn('[editor] wikilink target load failed', err)
+    })
     return
   }
   const atMatch = before.match(/(?:^|[\s([\{\n])@([a-zA-Z0-9_.+\- ]*)$/)

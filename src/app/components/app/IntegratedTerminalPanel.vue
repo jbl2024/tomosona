@@ -86,6 +86,7 @@ async function syncSize(tabId: string) {
   const runtime = runtimes.get(tabId)
   if (!tab?.sessionId || !runtime || tabId !== activeTabId.value || !props.visible) return
   runtime.fitAddon.fit()
+  // Resize failure is non-fatal: the terminal will resize on next fit.
   await resizeTerminalSession(tab.sessionId, runtime.terminal.cols, runtime.terminal.rows).catch(() => undefined)
 }
 

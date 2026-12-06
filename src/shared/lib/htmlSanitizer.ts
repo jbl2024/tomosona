@@ -59,6 +59,16 @@ function sanitizeNode(node: Node) {
   Array.from(element.childNodes).forEach((child) => sanitizeNode(child))
 }
 
+/**
+ * Sanitizes raw HTML for safe preview rendering.
+ *
+ * Removes blocked tags (script, style, iframe, etc.), event handler attributes
+ * (`onclick`, etc.), `srcdoc`, and unsafe URL attributes (`javascript:`, `vbscript:`,
+ * non-image `data:`). Image `data:` URLs matching common image MIME types are preserved.
+ *
+ * Failure behavior: returns an empty string for nullish or whitespace-only input.
+ * Does not throw on malformed HTML — the browser's template parser handles it.
+ */
 export function sanitizeHtmlForPreview(raw: string): string {
   const value = String(raw ?? '')
   if (!value.trim()) return ''

@@ -12,6 +12,7 @@ import { toTiptapDoc } from '../lib/tiptap/editorBlocksToTiptapDoc'
 import { analyzeHeavyRenderMarkdown } from '../lib/heavyRender'
 import type { DocumentSession } from './useDocumentEditorSessions'
 import type { ReadNoteSnapshotResult, SaveNoteResult } from '../../../shared/api/apiTypes'
+import { logEditorSync } from '../lib/editorSyncLogger'
 
 /**
  * Adapter contract for waiting on async heavy node rendering (for example Mermaid node views).
@@ -22,10 +23,6 @@ import type { ReadNoteSnapshotResult, SaveNoteResult } from '../../../shared/api
 export type WaitForHeavyRenderIdle = (options?: { timeoutMs?: number; settleMs?: number; sinceSeq?: number }) => Promise<boolean>
 export type HasPendingHeavyRender = (options?: { sinceSeq?: number }) => boolean
 export type CaptureHeavyRenderEpoch = () => number
-
-function logEditorSync(event: string, detail: Record<string, unknown>) {
-  console.info('[editor-sync]', event, detail)
-}
 
 /**
  * Applies a caret captured before the document moved from another pane.

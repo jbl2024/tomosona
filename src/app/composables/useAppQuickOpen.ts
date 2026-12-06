@@ -518,7 +518,8 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
             if (epoch !== passageSearchEpoch) return
             applyPassageHits(hits)
           })
-          .catch(() => {})
+          // A failed search clears suggestions; the raw query input remains usable.
+          .catch((err) => { console.warn('[quick-open] content search failed', err) })
       }, contentDebounceMs)
     },
     { immediate: true }
