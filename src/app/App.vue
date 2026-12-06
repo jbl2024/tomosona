@@ -247,8 +247,6 @@ const topbarRef = ref<AppShellChromeSurfaceExposed | null>(null)
 const propertiesPreview = ref<PropertyPreviewRow[]>([])
 const propertyParseErrorCount = ref(0)
 const virtualDocs = ref<Record<string, VirtualDoc>>({})
-// Dictionary state remains local until its modal workflow owns it.
-const spellcheckDictionaryModalVisible = ref(false)
 
 const {
   terminalVisible,
@@ -282,6 +280,9 @@ const {
 })
 const {
   settingsModalVisible,
+  spellcheckDictionaryModalVisible,
+  openSpellcheckDictionaryModal,
+  closeSpellcheckDictionaryModal,
   designSystemDebugVisible,
   shortcutsModalVisible,
   shortcutsFilterQuery,
@@ -301,6 +302,10 @@ const {
   openAboutFromOverflow,
   openShortcutsFromPalette,
 } = useAppShellModals({
+  workspacePort: {
+    hasWorkspace: filesystem.hasWorkspace,
+    notifyError: (message) => filesystem.notifyError(message)
+  },
   actionPort: {
     rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
     restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
@@ -1466,7 +1471,7 @@ entryActions.bindShellPaletteActionPort({
   openFavoritesPanelFromPalette,
   addActiveNoteToFavoritesFromPalette,
   removeActiveNoteFromFavoritesFromPalette,
-  openSpellcheckDictionaryFromPalette: () => rootWorkflow.openSpellcheckDictionaryFromPalette(),
+  openSpellcheckDictionaryFromPalette: openSpellcheckDictionaryModal,
   openWorkspaceFromPalette,
   closeWorkspaceFromPalette,
   openShortcutsFromPalette,
@@ -1621,7 +1626,6 @@ const rootWorkflow = useAppShellRootWorkflow({
   modal: {
     rememberFocusBeforeModalOpen,
     restoreFocusAfterModalClose,
-    spellcheckDictionaryModalVisible,
     toggleSpellcheckEnabled
   },
   surface: {
@@ -1637,7 +1641,6 @@ const rootWorkflow = useAppShellRootWorkflow({
     notifyError: (message) => filesystem.notifyError(message),
     notifySuccess: (message) => filesystem.notifySuccess(message),
     notifyInfo: (message) => filesystem.notifyInfo(message),
-    hasWorkspace: filesystem.hasWorkspace
   },
   explorer: {
     favorites: {
@@ -1665,7 +1668,6 @@ const rootWorkflow = useAppShellRootWorkflow({
 const {
   openIndexStatusModal,
   closeIndexStatusModal,
-  closeSpellcheckDictionaryModal,
   onIndexPrimaryAction,
   rebuildIndexFromOverflow,
   onExplorerError,

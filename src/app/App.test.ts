@@ -28,7 +28,8 @@ const { stub } = vi.hoisted(() => ({
     props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery',
       'newFileModalVisible', 'newFilePathInput', 'newFileModalError', 'activeDocumentPath',
       'quickOpenVisible', 'quickOpenQuery', 'settingsVisible', 'themePickerVisible',
-      'overflowMenuOpen', 'zoomPercentLabel'],
+      'overflowMenuOpen', 'zoomPercentLabel', 'spellcheckDictionaryModalVisible',
+      'spellcheckDictionaryWorkspacePath'],
     setup(props, { slots, emit, expose }) {
       if (name === 'EditorPaneGrid') {
         expose({
@@ -124,6 +125,20 @@ const { stub } = vi.hoisted(() => ({
               kind: 'command', actionId: 'show-shortcuts', label: 'Shortcuts', matchKind: 'exact',
             }),
           }, 'Run shortcuts command'),
+          h('button', {
+            'data-action': 'palette-dictionary',
+            onClick: () => emit('quick-open-select-palette-result', {
+              kind: 'command', actionId: 'manage-spellcheck-dictionary', label: 'Dictionary', matchKind: 'exact',
+            }),
+          }, 'Manage dictionary'),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.spellcheckDictionaryModalVisible ? [
+          h('div', {
+            'data-modal': 'spellcheck-dictionary',
+            'data-dictionary-workspace': props.spellcheckDictionaryWorkspacePath,
+          }, [
+            h('button', { 'data-action': 'close-dictionary', onClick: () => emit('close-spellcheck-dictionary') }, 'Close'),
+          ]),
         ] : []),
         slots.default?.(),
         slots.center?.(),
@@ -326,6 +341,24 @@ describe('App shell integration', () => {
     expect(el.querySelector('[data-modal="settings"]')).toBeNull()
     click(el, 'command-palette')
     await vi.waitFor(() => expect(el.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.value).toBe('>'))
+  })
+
+  it('opens the workspace dictionary from the palette and supports closing and reopening it', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('list_favorites'))
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      click(el, 'command-palette')
+      await vi.waitFor(() => expect(el.querySelector('[data-modal="quick-open"]')).not.toBeNull())
+      click(el, 'palette-dictionary')
+      await vi.waitFor(() => {
+        expect(el.querySelector('[data-modal="quick-open"]')).toBeNull()
+        expect(el.querySelector('[data-modal="spellcheck-dictionary"]')?.getAttribute('data-dictionary-workspace')).toBe('/vault')
+      })
+      click(el, 'close-dictionary')
+      await nextTick()
+      expect(el.querySelector('[data-modal="spellcheck-dictionary"]')).toBeNull()
+    }
   })
 
   it('rolls back a canceled theme preview and persists only a confirmed selection', async () => {

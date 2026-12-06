@@ -1,3 +1,4 @@
+/** Coordinates shell boot and cross-domain workspace effects; utility modals own their state. */
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 import type { PathMove } from '../../shared/api/apiTypes'
 
@@ -32,7 +33,6 @@ type RootIndexingPort = {
 type RootModalPort = {
   rememberFocusBeforeModalOpen: () => void
   restoreFocusAfterModalClose: () => void
-  spellcheckDictionaryModalVisible: Ref<boolean>
   toggleSpellcheckEnabled: () => void
 }
 
@@ -50,7 +50,6 @@ type RootFilesystemPort = {
   notifyError: (message: string) => void
   notifySuccess: (message: string) => void
   notifyInfo: (message: string) => void
-  hasWorkspace: Readonly<Ref<boolean>>
 }
 
 type RootExplorerPort = {
@@ -89,23 +88,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
 
   function closeIndexStatusModal() {
     options.indexing.closeIndexStatusModal()
-    void nextTick(() => {
-      options.modal.restoreFocusAfterModalClose()
-    })
-  }
-
-  function openSpellcheckDictionaryModal() {
-    if (!options.filesystem.hasWorkspace.value) {
-      options.filesystem.notifyError('Open a workspace first.')
-      return false
-    }
-    options.modal.rememberFocusBeforeModalOpen()
-    options.modal.spellcheckDictionaryModalVisible.value = true
-    return true
-  }
-
-  function closeSpellcheckDictionaryModal() {
-    options.modal.spellcheckDictionaryModalVisible.value = false
     void nextTick(() => {
       options.modal.restoreFocusAfterModalClose()
     })
@@ -207,10 +189,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     return true
   }
 
-  function openSpellcheckDictionaryFromPalette() {
-    return openSpellcheckDictionaryModal()
-  }
-
   watch(
     () => options.indexing.indexStatusModalVisible.value,
     (visible) => {
@@ -233,8 +211,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
   return {
     openIndexStatusModal,
     closeIndexStatusModal,
-    openSpellcheckDictionaryModal,
-    closeSpellcheckDictionaryModal,
     onIndexPrimaryAction,
     rebuildIndexFromOverflow,
     onGlobalPointerDown,
@@ -250,6 +226,5 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     openActiveNoteHistory,
     onOutlineHeadingClick,
     toggleSpellcheckFromPalette,
-    openSpellcheckDictionaryFromPalette
   }
 }

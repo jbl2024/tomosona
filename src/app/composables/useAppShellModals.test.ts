@@ -1,14 +1,44 @@
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { useAppShellModals } from './useAppShellModals'
 
 function harness() {
   const actionPort = { rememberFocusBeforeModalOpen: vi.fn(), restoreFocusAfterModalClose: vi.fn(), closeOverflowMenu: vi.fn() }
   const domPort = { focusShortcutsFilterInput: vi.fn() }
-  return { ...useAppShellModals({ actionPort, domPort }), actionPort, domPort }
+  const workspacePort = { hasWorkspace: ref(true), notifyError: vi.fn() }
+  return { ...useAppShellModals({ actionPort, domPort, workspacePort }), actionPort, domPort, workspacePort }
 }
 
 describe('useAppShellModals', () => {
+  it('refuses to open the dictionary without a workspace and leaves focus untouched', () => {
+    const h = harness()
+    h.workspacePort.hasWorkspace.value = false
+    expect(h.openSpellcheckDictionaryModal()).toBe(false)
+    expect(h.spellcheckDictionaryModalVisible.value).toBe(false)
+    expect(h.workspacePort.notifyError).toHaveBeenCalledWith('Open a workspace first.')
+    expect(h.actionPort.rememberFocusBeforeModalOpen).not.toHaveBeenCalled()
+    expect(h.actionPort.restoreFocusAfterModalClose).not.toHaveBeenCalled()
+  })
+
+  it('owns dictionary visibility, deferred focus restoration and workspace checks on reopening', async () => {
+    const h = harness()
+    const other = harness()
+    expect(h.openSpellcheckDictionaryModal()).toBe(true)
+    expect(h.spellcheckDictionaryModalVisible.value).toBe(true)
+    expect(other.spellcheckDictionaryModalVisible.value).toBe(false)
+    expect(h.actionPort.rememberFocusBeforeModalOpen).toHaveBeenCalledOnce()
+    h.closeSpellcheckDictionaryModal()
+    expect(h.spellcheckDictionaryModalVisible.value).toBe(false)
+    expect(h.actionPort.restoreFocusAfterModalClose).not.toHaveBeenCalled()
+    await nextTick()
+    expect(h.actionPort.restoreFocusAfterModalClose).toHaveBeenCalledOnce()
+    h.workspacePort.hasWorkspace.value = false
+    expect(h.openSpellcheckDictionaryModal()).toBe(false)
+    expect(h.spellcheckDictionaryModalVisible.value).toBe(false)
+    h.workspacePort.hasWorkspace.value = true
+    expect(h.openSpellcheckDictionaryModal()).toBe(true)
+  })
+
   it('opens settings from overflow and restores focus only after closing renders', async () => {
     const h = harness()
     expect(h.openSettings()).toBe(true)

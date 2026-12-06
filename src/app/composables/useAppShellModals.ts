@@ -1,5 +1,5 @@
 /** Owns utility modal state and focus handoffs; domain workflows remain in their controllers. */
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, type Ref } from 'vue'
 
 /** Groups shell actions reused by modal open/close flows. */
 export type AppShellModalsActionPort = {
@@ -13,10 +13,17 @@ export type AppShellModalsDomPort = {
   focusShortcutsFilterInput: () => void
 }
 
+/** Workspace gating and user feedback for workspace-scoped utility modals. */
+export type AppShellModalsWorkspacePort = {
+  hasWorkspace: Readonly<Ref<boolean>>
+  notifyError: (message: string) => void
+}
+
 /** Declares the dependencies required by the shell modal orchestrator. */
 export type UseAppShellModalsOptions = {
   actionPort: AppShellModalsActionPort
   domPort: AppShellModalsDomPort
+  workspacePort: AppShellModalsWorkspacePort
 }
 
 /**
@@ -36,6 +43,7 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     workspaceSetupWizardVisible: ref(false),
     workspaceSetupWizardBusy: ref(false),
     settingsModalVisible: ref(false),
+    spellcheckDictionaryModalVisible: ref(false),
   }
 
   function closeWithFocusRestore(assign: () => void) {
@@ -54,6 +62,20 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
 
   function closeSettings() {
     closeWithFocusRestore(() => { statePort.settingsModalVisible.value = false })
+  }
+
+  function openSpellcheckDictionaryModal() {
+    if (!options.workspacePort.hasWorkspace.value) {
+      options.workspacePort.notifyError('Open a workspace first.')
+      return false
+    }
+    actionPort.rememberFocusBeforeModalOpen()
+    statePort.spellcheckDictionaryModalVisible.value = true
+    return true
+  }
+
+  function closeSpellcheckDictionaryModal() {
+    closeWithFocusRestore(() => { statePort.spellcheckDictionaryModalVisible.value = false })
   }
 
   function openAboutModal() {
@@ -126,6 +148,8 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     ...statePort,
     openSettings,
     closeSettings,
+    openSpellcheckDictionaryModal,
+    closeSpellcheckDictionaryModal,
     openAboutModal,
     closeAboutModal,
     openShortcutsModal,
