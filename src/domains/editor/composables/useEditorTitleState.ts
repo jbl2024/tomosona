@@ -19,7 +19,12 @@ export function useEditorTitleState(currentPath: Ref<string>, untitledLabel = 'U
   const currentTitle = computed(() => {
     const path = currentPath.value
     if (!path) return ''
-    return titleByPath.value[path] ?? ''
+    // An unloaded path still has a synchronous title: the file stem that the
+    // load will sync. Falling back to it keeps the header from flashing the
+    // "Untitled" placeholder while the file is being read. An explicitly
+    // cleared title ('') still wins over the fallback, so the placeholder
+    // remains visible while editing an empty title.
+    return titleByPath.value[path] ?? noteTitleFromPath(path)
   })
 
   const isCurrentTitleDirty = computed(() => {

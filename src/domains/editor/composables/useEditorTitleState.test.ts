@@ -20,6 +20,24 @@ describe('useEditorTitleState', () => {
     expect(state.isCurrentTitleDirty.value).toBe(false)
   })
 
+  it('falls back to the path-derived title before the note loads', () => {
+    const path = ref('notes/alpha.md')
+    const state = useEditorTitleState(path)
+
+    // No syncLoadedTitle yet: the title comes synchronously from the file
+    // stem, so the header never flashes the "Untitled" placeholder while the
+    // file is being read.
+    expect(state.currentTitle.value).toBe('alpha')
+
+    state.syncLoadedTitle('notes/alpha.md', 'Alpha')
+    expect(state.currentTitle.value).toBe('Alpha')
+
+    // An explicitly cleared title still wins over the fallback, so the
+    // placeholder remains visible while editing an empty title.
+    state.setCurrentTitle('notes/alpha.md', '')
+    expect(state.currentTitle.value).toBe('')
+  })
+
   it('moves path state on rename', () => {
     const path = ref('a.md')
     const state = useEditorTitleState(path)
