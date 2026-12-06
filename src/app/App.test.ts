@@ -25,14 +25,19 @@ const { stub } = vi.hoisted(() => ({
   stub: (name: string) => defineComponent({
     name,
     inheritAttrs: false,
-    props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery'],
-    setup(props, { slots, emit }) {
+    props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery',
+      'newFileModalVisible', 'newFilePathInput', 'newFileModalError', 'activeDocumentPath'],
+    setup(props, { slots, emit, expose }) {
+      if (name === 'EditorPaneGrid') {
+        expose({ focusEditor: () => {}, getPaneScrollTop: () => 0, setPaneScrollTop: () => {} })
+      }
       // Exercise App's props/events contract while keeping domain views stubbed.
       return () => h('div', {
         'data-stub': name,
         'data-workspace': props.workingFolderPath,
         'data-has-workspace': String(props.hasWorkspace),
         'data-shortcuts-filter': props.shortcutsFilterQuery,
+        'data-active-file': props.activeDocumentPath,
       }, [
         ...(name === 'AppShellChromeSurface' ? [
           h('button', { 'data-action': 'shortcuts', onClick: () => emit('open-shortcuts') }, 'Shortcuts'),
@@ -40,6 +45,22 @@ const { stub } = vi.hoisted(() => ({
         ] : []),
         ...(name === 'AppShellWorkspaceSurface' ? [
           h('button', { 'data-action': 'select-workspace', onClick: () => emit('select-working-folder') }, 'Open workspace'),
+          h('button', {
+            'data-action': 'create-note',
+            onClick: () => emit('explorer-request-create', { parentPath: props.workingFolderPath, entryKind: 'file' }),
+          }, 'Create note'),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.newFileModalVisible ? [
+          h('div', { 'data-modal': 'new-file' }, [
+            h('input', {
+              'data-new-file-input': 'true',
+              value: props.newFilePathInput,
+              onInput: (event: Event) => emit('update-new-file-path', (event.target as HTMLInputElement).value),
+            }),
+            h('p', { 'data-error': 'new-file' }, props.newFileModalError),
+            h('button', { 'data-action': 'submit-note', onClick: () => emit('submit-new-file') }, 'Create'),
+            h('button', { 'data-action': 'cancel-note', onClick: () => emit('close-new-file') }, 'Cancel'),
+          ]),
         ] : []),
         ...(name === 'AppShellOverlays' && props.shortcutsModalVisible ? [
           h('div', { 'data-modal': 'shortcuts' }, [
@@ -130,7 +151,9 @@ describe('App shell integration', () => {
         case 'list_markdown_files':
         case 'list_children':
         case 'list_favorites':
+        case 'backlinks_for_path':
         case 'read_index_logs': return []
+        case 'page_protection_status': return []
         case 'read_index_overview_stats': return { processed_notes_count: 0, workspace_notes_count: 0 }
         default: return undefined
       }
@@ -243,5 +266,44 @@ describe('App shell integration', () => {
       expect(window.localStorage.getItem(workspaceStorageKey)).toBeNull()
       expect(el.querySelector('[data-stub="AppShellChromeSurface"]')?.getAttribute('data-has-workspace')).toBe('false')
     })
+  })
+
+  it('creates a note through explorer and modal events, then opens it in the editor pane', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('list_favorites'))
+    click(el, 'create-note')
+    await nextTick()
+    const input = el.querySelector<HTMLInputElement>('[data-new-file-input="true"]')!
+    expect(document.activeElement).toBe(input)
+    input.value = 'Workflow'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    click(el, 'submit-note')
+
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('write_text_file', { path: '/vault/Workflow.md', content: '# Workflow' })
+      expect(el.querySelector('[data-modal="new-file"]')).toBeNull()
+      expect(el.querySelector('[data-stub="EditorPaneGrid"]')?.getAttribute('data-active-file')).toBe('/vault/Workflow.md')
+    })
+  })
+
+  it('cancels note creation without writing and clears the form before reopening', async () => {
+    window.localStorage.setItem(workspaceStorageKey, '/vault')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('list_favorites'))
+    click(el, 'create-note')
+    await nextTick()
+    const input = el.querySelector<HTMLInputElement>('[data-new-file-input="true"]')!
+    input.value = 'Canceled'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    click(el, 'cancel-note')
+    await nextTick()
+    expect(el.querySelector('[data-modal="new-file"]')).toBeNull()
+    expect(invoke).not.toHaveBeenCalledWith('write_text_file', expect.anything())
+    click(el, 'create-note')
+    await nextTick()
+    expect(el.querySelector<HTMLInputElement>('[data-new-file-input="true"]')?.value).toBe('')
   })
 })

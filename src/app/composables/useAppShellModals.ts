@@ -6,16 +6,6 @@ export type AppShellModalsStatePort = {
   quickOpenQuery: Ref<string>
   quickOpenActiveIndex: Ref<number>
   quickOpenItemCount: Readonly<Ref<number>>
-  newFileModalVisible: Ref<boolean>
-  newFilePathInput: Ref<string>
-  newFileModalError: Ref<string>
-  newFileTemplatePath: Ref<string>
-  newFolderModalVisible: Ref<boolean>
-  newFolderPathInput: Ref<string>
-  newFolderModalError: Ref<string>
-  openDateModalVisible: Ref<boolean>
-  openDateInput: Ref<string>
-  openDateModalError: Ref<string>
   designSystemDebugVisible: Ref<boolean>
   shortcutsModalVisible: Ref<boolean>
   shortcutsFilterQuery: Ref<string>
@@ -33,18 +23,12 @@ export type AppShellModalsActionPort = {
   ensureAllFilesLoaded: () => Promise<void>
   hasAllFilesLoaded: () => boolean
   syncEditorZoom: () => void
-  submitNewFileFromModal: () => void | Promise<void>
-  submitNewFolderFromModal: () => void | Promise<void>
-  submitOpenDateFromModal: () => void | Promise<void>
 }
 
 /** Groups DOM selectors so modal orchestration stays testable and explicit. */
 export type AppShellModalsDomPort = {
   focusQuickOpenInput: () => void
   focusShortcutsFilterInput: () => void
-  focusOpenDateInput: () => void
-  focusNewFileInput: () => void
-  focusNewFolderInput: () => void
   scrollQuickOpenActiveItemIntoView: () => void
 }
 
@@ -53,7 +37,6 @@ export type UseAppShellModalsOptions = {
   statePort: AppShellModalsStatePort
   actionPort: AppShellModalsActionPort
   domPort: AppShellModalsDomPort
-  currentIsoDate: () => string
 }
 
 /**
@@ -65,24 +48,6 @@ export type UseAppShellModalsOptions = {
  */
 export function useAppShellModals(options: UseAppShellModalsOptions) {
   const { statePort, actionPort, domPort } = options
-
-  function onDateOrPathInputKeydown(event: KeyboardEvent, onEscape: () => void, onEnter: () => void | Promise<void>) {
-    if (event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      event.stopPropagation()
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      onEscape()
-      return
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      event.stopPropagation()
-      void onEnter()
-    }
-  }
 
   function closeWithFocusRestore(assign: () => void) {
     assign()
@@ -162,59 +127,6 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     })
   }
 
-  async function openNewFileModal(prefill = '') {
-    actionPort.rememberFocusBeforeModalOpen()
-    statePort.newFilePathInput.value = prefill
-    statePort.newFileModalError.value = ''
-    statePort.newFileTemplatePath.value = ''
-    statePort.newFileModalVisible.value = true
-    await nextTick()
-    domPort.focusNewFileInput()
-  }
-
-  function closeNewFileModal() {
-    closeWithFocusRestore(() => {
-      statePort.newFileModalVisible.value = false
-      statePort.newFilePathInput.value = ''
-      statePort.newFileModalError.value = ''
-      statePort.newFileTemplatePath.value = ''
-    })
-  }
-
-  async function openNewFolderModal(prefill = '') {
-    actionPort.rememberFocusBeforeModalOpen()
-    statePort.newFolderPathInput.value = prefill
-    statePort.newFolderModalError.value = ''
-    statePort.newFolderModalVisible.value = true
-    await nextTick()
-    domPort.focusNewFolderInput()
-  }
-
-  function closeNewFolderModal() {
-    closeWithFocusRestore(() => {
-      statePort.newFolderModalVisible.value = false
-      statePort.newFolderPathInput.value = ''
-      statePort.newFolderModalError.value = ''
-    })
-  }
-
-  async function openOpenDateModal() {
-    actionPort.rememberFocusBeforeModalOpen()
-    statePort.openDateInput.value = options.currentIsoDate()
-    statePort.openDateModalError.value = ''
-    statePort.openDateModalVisible.value = true
-    await nextTick()
-    domPort.focusOpenDateInput()
-  }
-
-  function closeOpenDateModal() {
-    closeWithFocusRestore(() => {
-      statePort.openDateModalVisible.value = false
-      statePort.openDateInput.value = ''
-      statePort.openDateModalError.value = ''
-    })
-  }
-
   function openShortcutsFromOverflow() {
     actionPort.closeOverflowMenu()
     openShortcutsModal()
@@ -230,18 +142,6 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     return true
   }
 
-  function onNewFileInputKeydown(event: KeyboardEvent) {
-    onDateOrPathInputKeydown(event, closeNewFileModal, actionPort.submitNewFileFromModal)
-  }
-
-  function onNewFolderInputKeydown(event: KeyboardEvent) {
-    onDateOrPathInputKeydown(event, closeNewFolderModal, actionPort.submitNewFolderFromModal)
-  }
-
-  function onOpenDateInputKeydown(event: KeyboardEvent) {
-    onDateOrPathInputKeydown(event, closeOpenDateModal, actionPort.submitOpenDateFromModal)
-  }
-
   watch(statePort.quickOpenQuery, () => {
     statePort.quickOpenActiveIndex.value = 0
   })
@@ -253,24 +153,6 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
   watch(statePort.quickOpenVisible, (visible) => {
     if (!visible) return
     domPort.scrollQuickOpenActiveItemIntoView()
-  })
-
-  watch(statePort.newFilePathInput, () => {
-    if (statePort.newFileModalError.value) {
-      statePort.newFileModalError.value = ''
-    }
-  })
-
-  watch(statePort.newFolderPathInput, () => {
-    if (statePort.newFolderModalError.value) {
-      statePort.newFolderModalError.value = ''
-    }
-  })
-
-  watch(statePort.openDateInput, () => {
-    if (statePort.openDateModalError.value) {
-      statePort.openDateModalError.value = ''
-    }
   })
 
   watch(statePort.quickOpenItemCount, (count) => {
@@ -294,17 +176,8 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     closeWorkspaceSetupWizard,
     openQuickOpen,
     closeQuickOpen,
-    openNewFileModal,
-    closeNewFileModal,
-    openNewFolderModal,
-    closeNewFolderModal,
-    openOpenDateModal,
-    closeOpenDateModal,
     openShortcutsFromOverflow,
     openAboutFromOverflow,
     openShortcutsFromPalette,
-    onNewFileInputKeydown,
-    onNewFolderInputKeydown,
-    onOpenDateInputKeydown
   }
 }

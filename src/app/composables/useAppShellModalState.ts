@@ -5,7 +5,7 @@ import { ref } from 'vue'
  *
  * Purpose:
  * - Own the visibility and input state of every shell-level modal and overlay
- *   (quick open, theme picker, settings, new-file/new-folder/open-date forms,
+ *   (quick open, theme picker, settings,
  *   spellcheck dictionary, design-system debug, shortcuts, about, setup wizard).
  *
  * Boundaries:
@@ -24,16 +24,6 @@ export function useAppShellModalState() {
   const settingsModalVisible = ref(false)
   const overflowMenuOpen = ref(false)
   const editorZoom = ref(1)
-  const newFileModalVisible = ref(false)
-  const newFilePathInput = ref('')
-  const newFileModalError = ref('')
-  const newFileTemplatePath = ref('')
-  const newFolderModalVisible = ref(false)
-  const newFolderPathInput = ref('')
-  const newFolderModalError = ref('')
-  const openDateModalVisible = ref(false)
-  const openDateInput = ref('')
-  const openDateModalError = ref('')
   const spellcheckDictionaryModalVisible = ref(false)
   const designSystemDebugVisible = ref(false)
   const shortcutsModalVisible = ref(false)
@@ -59,16 +49,6 @@ export function useAppShellModalState() {
     overflowMenuOpen,
     closeOverflowMenu,
     editorZoom,
-    newFileModalVisible,
-    newFilePathInput,
-    newFileModalError,
-    newFileTemplatePath,
-    newFolderModalVisible,
-    newFolderPathInput,
-    newFolderModalError,
-    openDateModalVisible,
-    openDateInput,
-    openDateModalError,
     spellcheckDictionaryModalVisible,
     designSystemDebugVisible,
     shortcutsModalVisible,

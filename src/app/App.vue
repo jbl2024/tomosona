@@ -81,7 +81,6 @@ import {
   parentPrefixForModal,
   resolveExistingWikilinkPath,
 } from './lib/appShellDocuments'
-import { buildNewNoteTemplateItems } from './lib/newNoteTemplates'
 import { formatDurationMs } from './lib/indexActivity'
 import {
   basenameLabel,
@@ -259,16 +258,6 @@ const {
   overflowMenuOpen,
   closeOverflowMenu,
   editorZoom,
-  newFileModalVisible,
-  newFilePathInput,
-  newFileModalError,
-  newFileTemplatePath,
-  newFolderModalVisible,
-  newFolderPathInput,
-  newFolderModalError,
-  openDateModalVisible,
-  openDateInput,
-  openDateModalError,
   spellcheckDictionaryModalVisible,
   designSystemDebugVisible,
   shortcutsModalVisible,
@@ -443,12 +432,67 @@ const {
   closeWorkspace: closeWorkspaceInternal,
   loadWorkingFolder: loadWorkingFolderInternal
 } = workspaceController
-const newFileTemplateItems = computed(() =>
-  buildNewNoteTemplateItems({
-    workspaceRoot: filesystem.workingFolderPath.value,
-    allWorkspaceFiles: allWorkspaceFiles.value
-  })
-)
+const workspaceEntries = useAppShellWorkspaceEntries({
+  statePort: {
+    workingFolderPath: filesystem.workingFolderPath,
+    activeFilePath,
+    allWorkspaceFiles
+  },
+  documentPort: {
+    normalizeRelativeNotePath,
+    hasForbiddenEntryNameChars,
+    isReservedEntryName,
+    parentPrefixForModal,
+    parseIsoDateInput
+  },
+  fsPort: {
+    listChildren,
+    pathExists,
+    createEntry,
+    ensureParentFolders,
+    readTextFile,
+    writeTextFile,
+    openTabWithAutosave: (path, options) => openTabWithAutosave(path, options),
+    upsertWorkspaceFilePath,
+    openDailyNote: (date) => openDailyNote(date, openTabWithAutosave)
+  },
+  uiPort: {
+    // Focus controller is wired below after the modal visibility refs exist.
+    rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
+    restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
+    focusNewFileInput: () => document.querySelector<HTMLInputElement>('[data-new-file-input="true"]')?.focus(),
+    focusNewFolderInput: () => document.querySelector<HTMLInputElement>('[data-new-folder-input="true"]')?.focus(),
+    focusOpenDateInput: () => document.querySelector<HTMLInputElement>('[data-open-date-input="true"]')?.focus(),
+    currentIsoDate: () => formatIsoDate(new Date())
+  }
+})
+const {
+  newFileModalVisible,
+  newFilePathInput,
+  newFileModalError,
+  newFileTemplatePath,
+  newFolderModalVisible,
+  newFolderPathInput,
+  newFolderModalError,
+  openDateModalVisible,
+  openDateInput,
+  openDateModalError,
+  closeNewFileModal,
+  closeNewFolderModal,
+  closeOpenDateModal,
+  onNewFileInputKeydown,
+  onNewFolderInputKeydown,
+  onOpenDateInputKeydown,
+  newFileTemplateItems,
+  createNewFileFromPalette,
+  createNewFileFromActiveDirectory,
+  openSpecificDateNote,
+  onExplorerRequestCreate,
+  submitNewFileFromModal,
+  submitNewFolderFromModal,
+  submitOpenDateFromModal
+} = workspaceEntries
+
 const entryActions = useAppShellEntryActions()
 const launchpad = useAppShellLaunchpad({
   storageKey: RECENT_WORKSPACES_STORAGE_KEY,
@@ -841,16 +885,6 @@ const shellModals = useAppShellModals({
     quickOpenQuery,
     quickOpenActiveIndex,
     quickOpenItemCount,
-    newFileModalVisible,
-    newFilePathInput,
-    newFileModalError,
-    newFileTemplatePath,
-    newFolderModalVisible,
-    newFolderPathInput,
-    newFolderModalError,
-    openDateModalVisible,
-    openDateInput,
-    openDateModalError,
     designSystemDebugVisible,
     shortcutsModalVisible,
     shortcutsFilterQuery,
@@ -865,16 +899,7 @@ const shellModals = useAppShellModals({
     resetQuickOpenState,
     ensureAllFilesLoaded: loadAllFiles,
     hasAllFilesLoaded: () => allWorkspaceFiles.value.length > 0,
-    syncEditorZoom: () => shellPersistence.syncEditorZoom(),
-    submitNewFileFromModal: () => {
-      void workspaceEntries.submitNewFileFromModal()
-    },
-    submitNewFolderFromModal: () => {
-      void workspaceEntries.submitNewFolderFromModal()
-    },
-    submitOpenDateFromModal: () => {
-      void workspaceEntries.submitOpenDateFromModal()
-    }
+    syncEditorZoom: () => shellPersistence.syncEditorZoom()
   },
   domPort: {
     focusQuickOpenInput: () => {
@@ -882,15 +907,6 @@ const shellModals = useAppShellModals({
     },
     focusShortcutsFilterInput: () => {
       document.querySelector<HTMLInputElement>('[data-shortcuts-filter="true"]')?.focus()
-    },
-    focusOpenDateInput: () => {
-      document.querySelector<HTMLInputElement>('[data-open-date-input="true"]')?.focus()
-    },
-    focusNewFileInput: () => {
-      document.querySelector<HTMLInputElement>('[data-new-file-input="true"]')?.focus()
-    },
-    focusNewFolderInput: () => {
-      document.querySelector<HTMLInputElement>('[data-new-folder-input="true"]')?.focus()
     },
     scrollQuickOpenActiveItemIntoView: () => {
       if (!quickOpenVisible.value) return
@@ -901,8 +917,7 @@ const shellModals = useAppShellModals({
         activeItem?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
       })
     }
-  },
-  currentIsoDate: () => formatIsoDate(new Date())
+  }
 })
 const {
   closeAboutModal,
@@ -914,67 +929,10 @@ const {
   closeWorkspaceSetupWizard,
   openQuickOpen,
   closeQuickOpen,
-  openNewFileModal,
-  closeNewFileModal,
-  openNewFolderModal,
-  closeNewFolderModal,
-  openOpenDateModal,
-  closeOpenDateModal,
   openShortcutsFromOverflow,
   openAboutFromOverflow,
   openShortcutsFromPalette,
-  onNewFileInputKeydown,
-  onNewFolderInputKeydown,
-  onOpenDateInputKeydown
 } = shellModals
-const workspaceEntries = useAppShellWorkspaceEntries({
-  statePort: {
-    workingFolderPath: filesystem.workingFolderPath,
-    activeFilePath,
-    newFilePathInput,
-    newFileModalError,
-    newFileTemplatePath,
-    newFolderPathInput,
-    newFolderModalError,
-    openDateInput,
-    openDateModalError
-  },
-  documentPort: {
-    normalizeRelativeNotePath,
-    hasForbiddenEntryNameChars,
-    isReservedEntryName,
-    parentPrefixForModal,
-    parseIsoDateInput
-  },
-  fsPort: {
-    listChildren,
-    pathExists,
-    createEntry,
-    ensureParentFolders,
-    readTextFile,
-    writeTextFile,
-    openTabWithAutosave: (path, options) => openTabWithAutosave(path, options),
-    upsertWorkspaceFilePath,
-    openDailyNote: (date) => openDailyNote(date, openTabWithAutosave)
-  },
-  modalPort: {
-    openNewFileModal,
-    closeNewFileModal,
-    openNewFolderModal,
-    closeNewFolderModal,
-    openOpenDateModal,
-    closeOpenDateModal
-  }
-})
-const {
-  createNewFileFromPalette,
-  createNewFileFromActiveDirectory,
-  openSpecificDateNote,
-  onExplorerRequestCreate,
-  submitNewFileFromModal,
-  submitNewFolderFromModal,
-  submitOpenDateFromModal
-} = workspaceEntries
 
 const mediaQuery = typeof window !== 'undefined'
   ? window.matchMedia('(prefers-color-scheme: dark)')
