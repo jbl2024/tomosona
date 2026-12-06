@@ -4,10 +4,7 @@
 
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 

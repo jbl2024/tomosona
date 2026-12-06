@@ -1,22 +1,17 @@
-use base64::{engine::general_purpose::STANDARD, Engine};
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
 use std::{
     fs,
-    io::Read,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
 
-use crate::editor_sync::record_workspace_mutation_write_from_disk;
 use crate::fs_mutation::resolve_destination;
 use crate::{
-    active_workspace_root, clear_active_workspace, note_link_target, set_active_workspace,
-    workspace_watch, AppError, Result,
+    active_workspace_root, clear_active_workspace, set_active_workspace, workspace_watch,
+    AppError, Result,
 };
 
 // Preview rendering (images, spreadsheets, pandoc) lives in fs_preview.

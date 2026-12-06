@@ -11,15 +11,12 @@ use std::{
 use ignore::gitignore::Gitignore;
 
 use crate::editor_sync::record_workspace_mutation_write_from_disk;
-use crate::fs_list::{
-    entry_is_dir, is_markdown_file, should_skip_dir, should_skip_non_dir_file,
-};
+use crate::fs_list::{entry_is_dir, should_skip_dir, should_skip_non_dir_file};
 use crate::fs_ops::{
     ensure_parent_within_root, ensure_within_root, normalize_existing_dir,
-    normalize_existing_path, normalize_path, validate_name, ConflictStrategy, EntryKind,
-    TRASH_DIR_NAME,
+    normalize_existing_path, validate_name, ConflictStrategy, EntryKind, TRASH_DIR_NAME,
 };
-use crate::{active_workspace_root, note_link_target, workspace_watch, AppError, Result};
+use crate::{active_workspace_root, AppError, Result};
 
 fn split_name_and_extension(file_name: &str, is_dir: bool) -> (String, String) {
     if is_dir {

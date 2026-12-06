@@ -2,16 +2,13 @@
 //!
 //! Extracted from fs_ops.rs to keep that module focused on workspace/external commands.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
 use serde::Serialize;
 
 use crate::editor_sync::record_workspace_mutation_write_from_disk;
 use crate::fs_list::is_markdown_file;
-use crate::fs_mutation::{create_entry, resolve_destination};
+use crate::fs_mutation::create_entry;
 use crate::fs_ops::{
     ensure_parent_within_root, ensure_within_root, normalize_existing_dir,
     normalize_existing_path, validate_name, ConflictStrategy, EntryKind,
