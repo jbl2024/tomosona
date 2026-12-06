@@ -12,7 +12,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
  * the selection is collapsed, and no IME composition is in progress — during
  * composition the fake cursor steps aside so native editing stays intact.
  *
- * The widget's font size is pinned to the enclosing textblock's computed size,
+ * The widget's font size is inherited from the enclosing textblock,
  * so the cursor scales with the line type (p, h1, h2, ...) and stays constant
  * regardless of neighboring characters or inline marks.
  */
@@ -55,28 +55,9 @@ const BLINK_ANIMATION_ALT = 'tomosona-fake-cursor-blink2'
 /** Tracks the live widget DOM node so typing can restart the blink cycle. */
 type CursorElementTracker = { element: HTMLSpanElement | null }
 
-/**
- * Resolves the textblock (direct child of the editor root) that owns the
- * given position, so the cursor can be sized from the line type itself.
- */
-function textblockElementFor(view: EditorView, head: number): HTMLElement | null {
-  try {
-    const at = view.domAtPos(head)
-    let element: HTMLElement | null = at.node instanceof HTMLElement ? at.node : at.node.parentElement
-    while (element && element.parentElement && element.parentElement !== view.dom) {
-      element = element.parentElement
-    }
-    return element
-  } catch {
-    return null
-  }
-}
-
 function createCursorElement(
   shape: BlockCursorShape,
   blink: boolean,
-  view: EditorView,
-  head: number,
   tracker: CursorElementTracker
 ): HTMLSpanElement {
   const element = document.createElement('span')
@@ -87,12 +68,6 @@ function createCursorElement(
   ].join(' ')
   element.setAttribute('aria-hidden', 'true')
   if (blink) element.style.animationName = BLINK_ANIMATION
-  // Pin the em base to the textblock's computed font size so the cursor keeps
-  // the line's size wherever the caret sits — inline marks such as code
-  // (smaller font) must not shrink it, while h1/h2/p scale naturally.
-  const block = textblockElementFor(view, head)
-  const fontSize = block ? getComputedStyle(block).fontSize : ''
-  if (fontSize) element.style.fontSize = fontSize
   tracker.element = element
   return element
 }
@@ -109,7 +84,9 @@ function buildPluginState(
   const shouldRender = Boolean(shape) && flags.focused && !flags.composing && selection.empty
   const decorations = shouldRender && shape
     ? DecorationSet.create(state.doc, [
-      Decoration.widget(selection.head, (view) => createCursorElement(shape, blink, view, selection.head, tracker), {
+      Decoration.widget(selection.head, () => createCursorElement(shape, blink, tracker), {
+        // Inherit live textblock typography even when adjacent text has inline marks.
+        marks: [],
         side: -1,
         key: cursorWidgetKey(shape, blink)
       })

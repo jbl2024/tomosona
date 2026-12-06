@@ -16,6 +16,14 @@ describe('editor content styles contract', () => {
     expect(globalStyles).toContain('.tomosona-quote:not(.is-editing) .tomosona-quote-source {\n    display: none;')
   })
 
+  it('paints a paragraph-sized cursor on compact empty lines', () => {
+    const paragraphSize = 'font-size: calc(var(--editor-font-size-base) * var(--editor-zoom, 1));'
+    expect(editorStyles).toContain(`.editor-holder .ProseMirror p {\n  ${paragraphSize}`)
+    expect(editorStyles).toContain(
+      `.editor-holder .ProseMirror > p.is-empty > .tomosona-fake-cursor::before {\n  ${paragraphSize}`
+    )
+  })
+
   it('keeps quote preview paragraphs free of document paragraph margins', () => {
     expect(editorStyles).toMatch(
       /\.editor-holder \.ProseMirror \.tomosona-quote-paragraph\s*\{[\s\S]*?margin:\s*0;/

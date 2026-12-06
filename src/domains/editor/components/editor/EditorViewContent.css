@@ -206,6 +206,11 @@
   line-height: inherit;
 }
 
+/* Size only the painted cursor so focusing a compact line cannot expand it. */
+.editor-holder .ProseMirror > p.is-empty > .tomosona-fake-cursor::before {
+  font-size: calc(var(--editor-font-size-base) * var(--editor-zoom, 1));
+}
+
 /* The blank line already separates these blocks; avoid stacking title margins. */
 .editor-holder .ProseMirror > :is(h1, h2, h3, h4, h5, h6):has(+ p.is-empty) {
   margin-bottom: 0.25rem;
@@ -636,8 +641,8 @@
  * The widget is a zero-size inline anchor at the caret: it cannot shift or
  * wrap the text, and the visible block is drawn by ::before with explicit
  * baseline-relative offsets, so the geometry does not depend on
- * vertical-align or font metric quirks. The extension pins the span's
- * font-size to the textblock's size, so the block scales with the line type
+ * vertical-align or font metric quirks. The unmarked widget inherits
+ * the textblock's current font size, so the block scales with the line type
  * (p, h1, h2, ...) and never with neighboring characters or inline marks.
  * The block spans the full character cell: one em above the baseline (top of
  * the em box, above accented capitals) down to just past the descenders.
