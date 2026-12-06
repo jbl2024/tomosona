@@ -851,9 +851,9 @@ dependencies = [
 
 [[package]]
 name = "comrak"
-version = "0.56.0"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2544c4d6b6da7d54e95ac2833b464bf3dffa0666237868f2bf4ec5e11c9ba8cc"
+checksum = "ac4aefd153647d94f9092ad84c36c0551355375d37ae16f9c1d744aa8b1c6972"
 dependencies = [
  "bon",
  "caseless",
@@ -870,6 +870,7 @@ dependencies = [
  "smallvec",
  "syntect",
  "typed-arena",
+ "unicode-width",
  "xdg",
 ]
 
@@ -6043,6 +6044,12 @@ name = "unicode-vo"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1d386ff53b415b7fe27b50bb44679e2cc4660272694b7b6f3326d8480823a94"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "universal-hash"
