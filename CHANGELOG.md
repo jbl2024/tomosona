@@ -1,5 +1,10 @@
 # Changelog
 
+## [20261206.1] - 2026-12-06
+
+### Fixed
+- fix(editor): derive title synchronously from path to avoid "Untitled" flash on note open (5c4b93b3)
+
 ## [20261205.3] - 2026-12-05
 
 ### Changed
