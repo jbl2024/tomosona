@@ -271,6 +271,28 @@ describe('useEditorFileLifecycle', () => {
     }
   })
 
+  it('opens at the first paragraph when a link click still allows caret capture during loading', async () => {
+    const { options, sessions } = createOptions({
+      ioPort: { openFile: vi.fn(async () => 'First paragraph\n\nLast paragraph') }
+    })
+    const session = sessions['a.md']
+    const editor = new Editor({
+      extensions: [StarterKit],
+      onSelectionUpdate({ editor }) {
+        const { from, to } = editor.state.selection
+        session.caret = { kind: 'pm-selection', from, to }
+      }
+    })
+    session.editor = editor
+
+    try {
+      await useEditorFileLifecycle(options).loadCurrentFile('a.md')
+      expect(editor.state.selection.from).toBe(1)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('does not reset the selection when force-reloading an existing session', async () => {
     const { options, sessions } = createOptions()
     sessions['a.md'].isLoaded = true

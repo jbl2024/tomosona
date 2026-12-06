@@ -429,7 +429,8 @@ export function useEditorFileLifecycle(options: UseEditorFileLifecycleOptions) {
             session.editor.commands.setContent(toLoadedTiptapDoc(parsed!.blocks as EditorBlock[]), { emitUpdate: false })
           }
           if (!session.isLoaded) {
-            const handoffCaret = session.caret
+            // setContent can synchronously capture a temporary end-of-document caret.
+            const handoffCaret = handoff?.caret
             if (handoffCaret) {
               applyHandoffCaret(session.editor, handoffCaret)
             } else {
