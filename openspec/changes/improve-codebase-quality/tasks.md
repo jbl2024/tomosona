@@ -41,17 +41,19 @@
 
 ## 7. Decompose App.vue shell component
 
-- [ ] 7.1 Extract cohesive reactive workflows from `App.vue`, with state and handlers owned together. Workspace entry forms now live in `useAppShellWorkspaceEntries`, active protection state in `useActivePageProtection`; the remaining `useAppShellModalState` container and other inline groups still require real workflow ownership.
-- [ ] 7.2 Extract inline handler functions (e.g., `onQuickOpenSelectPaletteResult`, `onBreadcrumbAction`, `refreshActiveProtection`) into the appropriate existing shell composables; verify `make test-front` passes. IN PROGRESS: workspace entry form state and modal handlers now live with submission logic in useAppShellWorkspaceEntries; palette result/Tab-menu/breadcrumb handlers now live in `useAppShellResultActions`, and active protection status and its event lifecycle in `useActivePageProtection`; the remaining small terminal/settings/editor handlers still need their workflow owners.
+- [ ] 7.1 Extract cohesive reactive workflows from `App.vue`, with state and handlers owned together. Workspace entry forms now live in `useAppShellWorkspaceEntries`, active protection state in `useActivePageProtection`; `useAppShellModalState` has been deleted: terminal, utility modals, palette lifecycle and theme picker own their state. The remaining local chrome/zoom/dictionary refs and other inline groups still require real workflow ownership.
+- [ ] 7.2 Extract inline handler functions (e.g., `onQuickOpenSelectPaletteResult`, `onBreadcrumbAction`, `refreshActiveProtection`) into the appropriate existing shell composables; verify `make test-front` passes. IN PROGRESS: workspace entry form state and modal handlers now live with submission logic in useAppShellWorkspaceEntries; palette result/Tab-menu/breadcrumb handlers now live in `useAppShellResultActions`, and active protection status and its event lifecycle in `useActivePageProtection`; terminal and settings state/handlers now have their workflow owners; the remaining editor/pane handlers still need theirs.
 - [ ] 7.3 Verify `App.vue` is under 800 lines after extraction and `make test-front` passes fully. NOT MET: App.vue remains above 800 lines; continue extracting workflows with their state and handlers, preserving behavior and integration coverage.
 
 - [x] 7.4 Consolidate note/folder/date form state, modal open/close/focus, keyboard handlers, template choices, validation and submission in `useAppShellWorkspaceEntries`; remove duplicate state and circular modal adapters from `App.vue`. Verified 25 targeted tests (including App creation/opening and cancellation), full frontend suite (1713 passed, 1 todo), and TypeScript. `App.vue`: 2695 to 2653 lines; 7.1-7.3 remain open.
 
 - [x] 7.5 Extract palette result dispatch, note-result secondary actions and breadcrumb routing into `useAppShellResultActions`; extract active protection state, status refresh and listener lifecycle into `useActivePageProtection`. Preserve targets, close policy, link aliases and stale-path handling. Verified 57 targeted tests, full frontend suite (264 files / 1742 passed, 1 todo), and TypeScript. `App.vue`: 2653 to 2557 lines.
 
+- [x] 7.6 Delete `useAppShellModalState` and own terminal state in `useAppShellTerminal`, utility modal/settings state in `useAppShellModals`, palette lifecycle state in `useAppShellQuickOpen`, and theme preview state in `useAppThemePicker`. Keep result derivation and command execution in existing controllers. Cover workspace gating, deferred focus, palette loading/cancellation, preview rollback/confirmation and App palette-to-settings/theme flows. Verified 85 targeted tests, 268 frontend files / 1759 passed (1 todo), and TypeScript. `App.vue`: 2557 to 2529 lines; chrome/zoom/dictionary refs remain local for later migration.
+
 ## 8. Final verification
 
-- [x] 8.1 Run `make test-front` (full frontend suite) and verify all tests pass. RESULT: 264 files, 1742 tests passed, 1 todo.
+- [x] 8.1 Run `make test-front` (full frontend suite) and verify all tests pass. RESULT: 268 files, 1759 tests passed, 1 todo.
 - [ ] 8.2 Run `cargo check` in `src-tauri` and verify no errors or new warnings. Previous `cargo test --lib`: 151 tests passed. Review found 11 library warnings and 13 test-build warnings; remove unused imports and handle ignored Results before marking this complete.
 - [x] 8.3 Run `npx vue-tsc --noEmit` and verify no type errors. RESULT: clean.
 

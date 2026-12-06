@@ -129,7 +129,9 @@ import { useAppShellLaunchpad } from './composables/useAppShellLaunchpad'
 import { PALETTE_ACTION_PRIORITY, useAppShellPaletteActions } from './composables/useAppShellPaletteActions'
 import { useAppShellEntryActions } from './composables/useAppShellEntryActions'
 import { useAppShellModals } from './composables/useAppShellModals'
-import { useAppShellModalState } from './composables/useAppShellModalState'
+import { useAppShellTerminal } from './composables/useAppShellTerminal'
+import { useAppShellQuickOpen } from './composables/useAppShellQuickOpen'
+import { useAppThemePicker } from './composables/useAppThemePicker'
 import { useAppShellOpenFlow, type RefreshBacklinksOptions } from './composables/useAppShellOpenFlow'
 import { useAppShellPersistence } from './composables/useAppShellPersistence'
 import { useAppShellChromeRuntime } from './composables/useAppShellChromeRuntime'
@@ -209,31 +211,31 @@ const {
   loadThemePreference,
   persistThemePreference,
   setThemePreference,
-  onSystemThemeChanged
+  onSystemThemeChanged,
 } = useAppTheme({ storageKey: THEME_STORAGE_KEY })
 const {
   terminalPreferences,
   loadTerminalPreferences,
   setTerminalPreferences,
-  resetTerminalPreferences
+  resetTerminalPreferences,
 } = useAppTerminalPreferences()
 loadTerminalPreferences()
 const {
   editorPreferences,
   loadEditorPreferences,
   setEditorPreferences,
-  resetEditorPreferences
+  resetEditorPreferences,
 } = useAppEditorPreferences()
 loadEditorPreferences()
 const {
   spellcheckEnabled,
   loadSpellcheckPreference,
-  toggleSpellcheckEnabled
+  toggleSpellcheckEnabled,
 } = useAppSpellcheckPreference()
 const {
   editorRulerVisible,
   loadEditorRulerPreference,
-  toggleEditorRulerVisible
+  toggleEditorRulerVisible,
 } = useAppEditorRulerPreference()
 loadEditorRulerPreference()
 const isMacOs = typeof navigator !== 'undefined' && /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform || navigator.userAgent)
@@ -245,41 +247,105 @@ const topbarRef = ref<AppShellChromeSurfaceExposed | null>(null)
 const propertiesPreview = ref<PropertyPreviewRow[]>([])
 const propertyParseErrorCount = ref(0)
 const virtualDocs = ref<Record<string, VirtualDoc>>({})
+// These remaining shell refs will move with their chrome/dictionary workflows.
+const overflowMenuOpen = ref(false)
+const editorZoom = ref(1)
+const spellcheckDictionaryModalVisible = ref(false)
+const closeOverflowMenu = () => { overflowMenuOpen.value = false }
+
+const {
+  terminalVisible,
+  openIntegratedTerminal,
+  closeIntegratedTerminal,
+} = useAppShellTerminal({
+  hasWorkspace: filesystem.hasWorkspace,
+  notifyInfo: (message) => filesystem.notifyInfo(message),
+  focusPanel: () => terminalPanel.value?.focus()
+})
 const {
   quickOpenVisible,
-  terminalVisible,
   quickOpenQuery,
   quickOpenActiveIndex,
-  themePickerVisible,
-  themePickerQuery,
-  themePickerActiveIndex,
-  themePickerHasPreview,
+  openQuickOpen,
+  closeQuickOpen,
+} = useAppShellQuickOpen({
+  rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
+  restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
+  resetQuickOpenState: (query) => resetQuickOpenState(query),
+  ensureAllFilesLoaded: () => loadAllFiles(),
+  hasAllFilesLoaded: () => allWorkspaceFiles.value.length > 0,
+  focusQuickOpenInput: () => document.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.focus(),
+  scrollQuickOpenActiveItemIntoView: () => {
+    if (!quickOpenVisible.value) return
+    void nextTick(() => {
+      document.querySelector<HTMLElement>('[data-modal="quick-open"] .modal-list .modal-item.active')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+    })
+  }
+})
+const {
   settingsModalVisible,
-  overflowMenuOpen,
-  closeOverflowMenu,
-  editorZoom,
-  spellcheckDictionaryModalVisible,
   designSystemDebugVisible,
   shortcutsModalVisible,
+  shortcutsFilterQuery,
   aboutModalVisible,
   workspaceSetupWizardVisible,
   workspaceSetupWizardBusy,
-  shortcutsFilterQuery,
-} = useAppShellModalState()
-
-function openIntegratedTerminal() {
-  if (!filesystem.hasWorkspace.value) {
-    filesystem.notifyInfo('Open a workspace before starting the terminal.')
-    return false
+  openSettings,
+  closeSettings,
+  closeAboutModal,
+  openShortcutsModal,
+  closeShortcutsModal,
+  openDesignSystemDebugModal,
+  closeDesignSystemDebugModal,
+  openWorkspaceSetupWizard,
+  closeWorkspaceSetupWizard,
+  openShortcutsFromOverflow,
+  openAboutFromOverflow,
+  openShortcutsFromPalette,
+} = useAppShellModals({
+  actionPort: {
+    rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
+    restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
+    closeOverflowMenu
+  },
+  domPort: {
+    focusShortcutsFilterInput: () => document.querySelector<HTMLInputElement>('[data-shortcuts-filter="true"]')?.focus()
   }
-  terminalVisible.value = true
-  void nextTick(() => terminalPanel.value?.focus())
-  return true
-}
+})
+const themePicker = useAppThemePicker({
+  themePreference,
+  // Result derivation is wired below; these callbacks run only on interaction.
+  getItems: () => themePickerItems.value,
+  isQuickOpenVisible: () => quickOpenVisible.value,
+  closeQuickOpen,
+  closeOverflowMenu,
+  rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
+  restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
+  focusThemePickerInput: () => document.querySelector<HTMLInputElement>('[data-theme-picker-input="true"]')?.focus(),
+  scrollThemePickerActiveItemIntoView: () => {
+    if (!themePickerVisible.value) return
+    void nextTick(() => {
+      document.querySelector<HTMLElement>('[data-modal="theme-picker"] .modal-list .modal-item.active')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+    })
+  },
+  applyTheme,
+  applyThemePreview
+})
+const {
+  themePickerVisible,
+  themePickerQuery,
+  themePickerActiveIndex,
+  moveThemePickerSelection,
+  closeThemePickerModal,
+  previewThemePickerItem,
+  selectThemeFromModal,
+  onThemePickerEnter,
+  onThemePickerInputKeydown,
+  openThemePickerFromOverflow,
+} = themePicker
 
-function closeIntegratedTerminal() {
-  terminalVisible.value = false
-}
 const persistedMultiPane = readPersistedMultiPaneLayout(MULTI_PANE_STORAGE_KEY)
 const multiPane = useMultiPaneWorkspaceState(persistedMultiPane ?? createInitialLayout(), {
   // The pane releasing the tab stashes the document's caret and scroll right
@@ -490,7 +556,7 @@ const {
   onExplorerRequestCreate,
   submitNewFileFromModal,
   submitNewFolderFromModal,
-  submitOpenDateFromModal
+  submitOpenDateFromModal,
 } = workspaceEntries
 
 const entryActions = useAppShellEntryActions()
@@ -714,20 +780,9 @@ const {
   rememberFocusBeforeModalOpen,
   hasBlockingModalOpen,
   restoreFocusAfterModalClose,
-  trapTabWithinActiveModal
+  trapTabWithinActiveModal,
 } = modalController
 
-function openSettings() {
-  closeOverflowMenu()
-  rememberFocusBeforeModalOpen()
-  settingsModalVisible.value = true
-  return true
-}
-
-function closeSettings() {
-  settingsModalVisible.value = false
-  void nextTick(() => restoreFocusAfterModalClose())
-}
 const constitutedContextActions = useAppShellConstitutedContextActions({
   activeFilePath,
   constitutedContext,
@@ -807,7 +862,9 @@ const paletteContextState = {
   editorSelectionMarkdown: computed(() => paletteContextSnapshot.value.editorSelectionMarkdown)
 }
 
-const { paletteActions } = useAppShellPaletteActions({
+const {
+  paletteActions,
+} = useAppShellPaletteActions({
   statePort: {
     activeFilePath,
     quickOpenQuery,
@@ -857,7 +914,6 @@ const {
   quickOpenBrowseItems,
   quickOpenContextSuggestions,
   quickOpenHasTextQuery,
-  quickOpenItemCount,
   quickOpenTabMenu,
   quickOpenTabMenuItems,
   openQuickOpenTabMenu,
@@ -879,60 +935,6 @@ const {
   quickOpenActiveIndex
 })
 
-const shellModals = useAppShellModals({
-  statePort: {
-    quickOpenVisible,
-    quickOpenQuery,
-    quickOpenActiveIndex,
-    quickOpenItemCount,
-    designSystemDebugVisible,
-    shortcutsModalVisible,
-    shortcutsFilterQuery,
-    aboutModalVisible,
-    workspaceSetupWizardVisible,
-    workspaceSetupWizardBusy
-  },
-  actionPort: {
-    rememberFocusBeforeModalOpen,
-    restoreFocusAfterModalClose,
-    closeOverflowMenu,
-    resetQuickOpenState,
-    ensureAllFilesLoaded: loadAllFiles,
-    hasAllFilesLoaded: () => allWorkspaceFiles.value.length > 0,
-    syncEditorZoom: () => shellPersistence.syncEditorZoom()
-  },
-  domPort: {
-    focusQuickOpenInput: () => {
-      document.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.focus()
-    },
-    focusShortcutsFilterInput: () => {
-      document.querySelector<HTMLInputElement>('[data-shortcuts-filter="true"]')?.focus()
-    },
-    scrollQuickOpenActiveItemIntoView: () => {
-      if (!quickOpenVisible.value) return
-      void nextTick(() => {
-        const modalList = document.querySelector<HTMLElement>('[data-modal="quick-open"] .modal-list')
-        if (!modalList) return
-        const activeItem = modalList.querySelector<HTMLElement>('.modal-item.active')
-        activeItem?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
-      })
-    }
-  }
-})
-const {
-  closeAboutModal,
-  openShortcutsModal,
-  closeShortcutsModal,
-  openDesignSystemDebugModal,
-  closeDesignSystemDebugModal,
-  openWorkspaceSetupWizard,
-  closeWorkspaceSetupWizard,
-  openQuickOpen,
-  closeQuickOpen,
-  openShortcutsFromOverflow,
-  openAboutFromOverflow,
-  openShortcutsFromPalette,
-} = shellModals
 
 const mediaQuery = typeof window !== 'undefined'
   ? window.matchMedia('(prefers-color-scheme: dark)')
@@ -1078,14 +1080,14 @@ const {
   openQuickResult,
   onSearchResultOpen,
   onBacklinkOpen,
-  onExplorerOpen
+  onExplorerOpen,
 } = shellOpenFlow
 
 const {
   onQuickOpenSelectPaletteResult,
   onQuickOpenRunTabMenuAction,
   copyNoteLinkToken,
-  onBreadcrumbAction
+  onBreadcrumbAction,
 } = useAppShellResultActions({
   workingFolderPath: filesystem.workingFolderPath,
   shortcutsFilterQuery,
@@ -1158,7 +1160,10 @@ const {
   saveActiveTab,
 } = paneRuntime
 
-const { activeProtection, refreshActiveProtection } = useActivePageProtection(activeFilePath, isMarkdownPath)
+const {
+  activeProtection,
+  refreshActiveProtection,
+} = useActivePageProtection(activeFilePath, isMarkdownPath)
 
 const { run: onPageProtectionAction, lockPath } = usePageProtectionActions({
   currentPath: () => activeFilePath.value,
@@ -1238,7 +1243,7 @@ const {
   commandPaletteShortcutLabel,
   zoomPercentLabel,
   backHistoryItems,
-  forwardHistoryItems
+  forwardHistoryItems,
 } = shellViewModels
 
 const shellModalInteractions = useAppShellModalInteractions({
@@ -1265,34 +1270,8 @@ const shellModalInteractions = useAppShellModalInteractions({
     runQuickOpenTabMenuAction: onQuickOpenRunTabMenuAction,
     recordQuickOpenCommandUsage
   },
-  themePickerPort: {
-    themePickerVisible,
-    themePickerQuery,
-    themePickerActiveIndex,
-    themePickerItems,
-    themePickerHasPreview,
-    themePreference
-  },
   closeQuickOpen: (restoreFocus = true) => closeQuickOpen(restoreFocus),
-  closeOverflowMenu: () => closeOverflowMenu(),
-  rememberFocusBeforeModalOpen,
-  restoreFocusAfterModalClose,
   focusEditor: () => editorRef.value?.focusEditor(),
-  focusQuickOpenInput: () => {
-    document.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.focus()
-  },
-  focusThemePickerInput: () => {
-    document.querySelector<HTMLInputElement>('[data-theme-picker-input="true"]')?.focus()
-  },
-  scrollThemePickerActiveItemIntoView: () => {
-    if (!themePickerVisible.value) return
-    void nextTick(() => {
-      const modalList = document.querySelector<HTMLElement>('[data-modal="theme-picker"] .modal-list')
-      if (!modalList) return
-      const activeItem = modalList.querySelector<HTMLElement>('.modal-item.active')
-      activeItem?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
-    })
-  },
   setErrorMessage: (message: string) => {
     filesystem.errorMessage.value = message
   },
@@ -1303,9 +1282,7 @@ const shellModalInteractions = useAppShellModalInteractions({
     !designSystemDebugVisible.value &&
     !shortcutsModalVisible.value &&
     !themePickerVisible.value &&
-    !workspaceSetupWizardVisible.value,
-  applyTheme,
-  applyThemePreview
+    !workspaceSetupWizardVisible.value
 })
 
 async function toggleActiveNoteSourceMode() {
@@ -1316,13 +1293,6 @@ const {
   runQuickOpenAction,
   onQuickOpenEnter,
   onQuickOpenInputKeydown,
-  moveThemePickerSelection,
-  closeThemePickerModal,
-  previewThemePickerItem,
-  selectThemeFromModal,
-  onThemePickerEnter,
-  onThemePickerInputKeydown,
-  openThemePickerFromOverflow
 } = shellModalInteractions
 const historyUi = useAppShellHistoryUi({
   topbarPort: {
@@ -1386,7 +1356,7 @@ const {
   resetZoomFromOverflow,
   zoomInFromPalette,
   zoomOutFromPalette,
-  resetZoomFromPalette
+  resetZoomFromPalette,
 } = chromeRuntime
 const commands = useAppShellCommands({
   workspacePort: {
@@ -1472,7 +1442,7 @@ const {
   moveTabToNextPaneFromPalette,
   closeActivePaneFromPalette,
   joinPanesFromPalette,
-  resetPaneLayoutFromPalette
+  resetPaneLayoutFromPalette,
 } = commands
 
 /**
@@ -1557,8 +1527,8 @@ entryActions.bindShellPaletteActionPort({
   transformSelectionToList: () => Boolean(editorRef.value?.transformSelectionToList())
 })
 entryActions.bindThemeActionPort({
-  openThemePickerFromPalette: () => shellModalInteractions?.openThemePickerFromPalette() ?? false,
-  setThemeFromPalette: (next) => shellModalInteractions?.setThemeFromPalette(next) ?? false
+  openThemePickerFromPalette: () => themePicker.openThemePickerFromPalette() ?? false,
+  setThemeFromPalette: (next) => themePicker.setThemeFromPalette(next) ?? false
 })
 
 const workspaceLifecycle = useAppShellWorkspaceLifecycle({
@@ -1616,7 +1586,7 @@ const {
   closeWorkspace,
   loadWorkingFolder,
   onSelectWorkingFolder,
-  openRecentWorkspace
+  openRecentWorkspace,
 } = workspaceLifecycle
 const appShellRuntimeLifecycle = useAppShellRuntimeLifecycle({
   persistencePort: {
@@ -1741,7 +1711,9 @@ const workspaceSetup = useAppShellWorkspaceSetup({
     sanitizeRelativePath
   }
 })
-const { applyWorkspaceSetupWizard } = workspaceSetup
+const {
+  applyWorkspaceSetupWizard,
+} = workspaceSetup
 const workspaceRouting = useAppShellWorkspaceRouting({
   lifecyclePort: {
     openWorkspacePicker: () => onSelectWorkingFolder(),

@@ -1,59 +1,59 @@
-import { nextTick, watch, type Ref } from 'vue'
-
-/** Groups shell modal refs owned by `App.vue` but orchestrated by the shell. */
-export type AppShellModalsStatePort = {
-  quickOpenVisible: Ref<boolean>
-  quickOpenQuery: Ref<string>
-  quickOpenActiveIndex: Ref<number>
-  quickOpenItemCount: Readonly<Ref<number>>
-  designSystemDebugVisible: Ref<boolean>
-  shortcutsModalVisible: Ref<boolean>
-  shortcutsFilterQuery: Ref<string>
-  aboutModalVisible: Ref<boolean>
-  workspaceSetupWizardVisible: Ref<boolean>
-  workspaceSetupWizardBusy: Ref<boolean>
-}
+/** Owns utility modal state and focus handoffs; domain workflows remain in their controllers. */
+import { nextTick, ref } from 'vue'
 
 /** Groups shell actions reused by modal open/close flows. */
 export type AppShellModalsActionPort = {
   rememberFocusBeforeModalOpen: () => void
   restoreFocusAfterModalClose: () => void
   closeOverflowMenu: () => void
-  resetQuickOpenState: (nextQuery?: string) => void
-  ensureAllFilesLoaded: () => Promise<void>
-  hasAllFilesLoaded: () => boolean
-  syncEditorZoom: () => void
 }
 
 /** Groups DOM selectors so modal orchestration stays testable and explicit. */
 export type AppShellModalsDomPort = {
-  focusQuickOpenInput: () => void
   focusShortcutsFilterInput: () => void
-  scrollQuickOpenActiveItemIntoView: () => void
 }
 
 /** Declares the dependencies required by the shell modal orchestrator. */
 export type UseAppShellModalsOptions = {
-  statePort: AppShellModalsStatePort
   actionPort: AppShellModalsActionPort
   domPort: AppShellModalsDomPort
 }
 
 /**
- * Owns shell modal open/close flows and modal-local UI watchers.
+ * Owns shell utility modal state and open/close/focus flows.
  *
  * Boundaries:
  * - Keeps focus choreography and small UI resets out of `App.vue`.
  * - Does not own modal business actions like file creation or date submission.
  */
 export function useAppShellModals(options: UseAppShellModalsOptions) {
-  const { statePort, actionPort, domPort } = options
+  const { actionPort, domPort } = options
+  const statePort = {
+    designSystemDebugVisible: ref(false),
+    shortcutsModalVisible: ref(false),
+    shortcutsFilterQuery: ref(''),
+    aboutModalVisible: ref(false),
+    workspaceSetupWizardVisible: ref(false),
+    workspaceSetupWizardBusy: ref(false),
+    settingsModalVisible: ref(false),
+  }
 
   function closeWithFocusRestore(assign: () => void) {
     assign()
     void nextTick(() => {
       actionPort.restoreFocusAfterModalClose()
     })
+  }
+
+  function openSettings() {
+    actionPort.closeOverflowMenu()
+    actionPort.rememberFocusBeforeModalOpen()
+    statePort.settingsModalVisible.value = true
+    return true
+  }
+
+  function closeSettings() {
+    closeWithFocusRestore(() => { statePort.settingsModalVisible.value = false })
   }
 
   function openAboutModal() {
@@ -107,26 +107,6 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     })
   }
 
-  async function openQuickOpen(initialQuery = '') {
-    actionPort.rememberFocusBeforeModalOpen()
-    statePort.quickOpenVisible.value = true
-    actionPort.resetQuickOpenState(initialQuery)
-    if (!actionPort.hasAllFilesLoaded()) {
-      await actionPort.ensureAllFilesLoaded()
-    }
-    await nextTick()
-    domPort.focusQuickOpenInput()
-  }
-
-  function closeQuickOpen(restoreFocus = true) {
-    statePort.quickOpenVisible.value = false
-    actionPort.resetQuickOpenState('')
-    if (!restoreFocus) return
-    void nextTick(() => {
-      actionPort.restoreFocusAfterModalClose()
-    })
-  }
-
   function openShortcutsFromOverflow() {
     actionPort.closeOverflowMenu()
     openShortcutsModal()
@@ -142,30 +122,10 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     return true
   }
 
-  watch(statePort.quickOpenQuery, () => {
-    statePort.quickOpenActiveIndex.value = 0
-  })
-
-  watch(statePort.quickOpenActiveIndex, () => {
-    domPort.scrollQuickOpenActiveItemIntoView()
-  })
-
-  watch(statePort.quickOpenVisible, (visible) => {
-    if (!visible) return
-    domPort.scrollQuickOpenActiveItemIntoView()
-  })
-
-  watch(statePort.quickOpenItemCount, (count) => {
-    if (count <= 0) {
-      statePort.quickOpenActiveIndex.value = 0
-      return
-    }
-    if (statePort.quickOpenActiveIndex.value >= count) {
-      statePort.quickOpenActiveIndex.value = count - 1
-    }
-  })
-
   return {
+    ...statePort,
+    openSettings,
+    closeSettings,
     openAboutModal,
     closeAboutModal,
     openShortcutsModal,
@@ -174,8 +134,6 @@ export function useAppShellModals(options: UseAppShellModalsOptions) {
     closeDesignSystemDebugModal,
     openWorkspaceSetupWizard,
     closeWorkspaceSetupWizard,
-    openQuickOpen,
-    closeQuickOpen,
     openShortcutsFromOverflow,
     openAboutFromOverflow,
     openShortcutsFromPalette,

@@ -2,8 +2,6 @@ import { effectScope, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useAppShellModalInteractions } from './useAppShellModalInteractions'
 import type { PaletteAction, PaletteResult, QuickOpenActionGroup, QuickOpenResult, QuickOpenTabMenu, QuickOpenTabMenuItem } from './useAppQuickOpen'
-import type { ThemePreference } from './useAppTheme'
-import type { ThemePickerItem } from '../lib/appShellPresentation'
 
 function createHarness(overrides?: { paletteActions?: PaletteAction[] }) {
   const quickOpenVisible = ref(true)
@@ -33,27 +31,9 @@ function createHarness(overrides?: { paletteActions?: PaletteAction[] }) {
     ]
   )
 
-  const themePickerVisible = ref(false)
-  const themePickerQuery = ref('tok')
-  const themePickerActiveIndex = ref(1)
-  const themePickerItems = ref<ThemePickerItem[]>([
-    { kind: 'system', id: 'system', label: 'System', meta: 'System', previewThemeIds: [] as never[] },
-    { kind: 'theme', id: 'tokyo-night', label: 'Tokyo Night', meta: 'Dark', colorScheme: 'dark', group: 'official' }
-  ])
-  const themePickerHasPreview = ref(false)
-  const themePreference = ref<ThemePreference>('system')
-
   const closeQuickOpen = vi.fn()
-  const closeOverflowMenu = vi.fn()
-  const rememberFocusBeforeModalOpen = vi.fn()
-  const restoreFocusAfterModalClose = vi.fn()
   const focusEditor = vi.fn()
-  const focusQuickOpenInput = vi.fn()
-  const focusThemePickerInput = vi.fn()
-  const scrollThemePickerActiveItemIntoView = vi.fn()
   const setErrorMessage = vi.fn()
-  const applyTheme = vi.fn()
-  const applyThemePreview = vi.fn()
   const openQuickResult = vi.fn(async () => true)
   const selectPaletteResult = vi.fn()
   const openQuickResultAtTarget = vi.fn(async () => true)
@@ -96,26 +76,10 @@ function createHarness(overrides?: { paletteActions?: PaletteAction[] }) {
         runQuickOpenTabMenuAction,
         recordQuickOpenCommandUsage
       },
-      themePickerPort: {
-        themePickerVisible,
-        themePickerQuery,
-        themePickerActiveIndex,
-        themePickerItems,
-        themePickerHasPreview,
-        themePreference
-      },
       closeQuickOpen,
-      closeOverflowMenu,
-      rememberFocusBeforeModalOpen,
-      restoreFocusAfterModalClose,
       focusEditor,
-      focusQuickOpenInput,
-      focusThemePickerInput,
-      scrollThemePickerActiveItemIntoView,
       setErrorMessage,
       canRestoreEditorFocusAfterAction: () => true,
-      applyTheme,
-      applyThemePreview
     })
   )
   if (!api) throw new Error('Expected modal interactions controller')
@@ -123,16 +87,8 @@ function createHarness(overrides?: { paletteActions?: PaletteAction[] }) {
     api,
     scope,
     closeQuickOpen,
-    closeOverflowMenu,
-    rememberFocusBeforeModalOpen,
-    restoreFocusAfterModalClose,
     focusEditor,
-    focusQuickOpenInput,
-    focusThemePickerInput,
-    scrollThemePickerActiveItemIntoView,
     setErrorMessage,
-    applyTheme,
-    applyThemePreview,
     openQuickResult,
     moveQuickOpenSelection,
     closeWorkspaceRun,
@@ -154,12 +110,7 @@ function createHarness(overrides?: { paletteActions?: PaletteAction[] }) {
     setQuickOpenTabMenuItemIndex,
     runQuickOpenTabMenuAction,
     recordQuickOpenCommandUsage,
-    themePickerVisible,
-    themePickerQuery,
-    themePickerActiveIndex,
-    themePickerItems,
-    themePickerHasPreview,
-    themePreference
+
   }
 }
 
@@ -249,25 +200,7 @@ describe('useAppShellModalInteractions', () => {
     scope.stop()
   })
 
-  it('updates and clears the theme picker selection flow', async () => {
-    const { api, scope, themePickerVisible, themePickerQuery, themePickerActiveIndex, themePickerHasPreview, themePreference, applyThemePreview } =
-      createHarness()
 
-    await api.openThemePickerModal()
-    expect(themePickerVisible.value).toBe(true)
-
-    api.previewThemePickerItem('tokyo-night')
-    expect(themePickerHasPreview.value).toBe(true)
-    expect(applyThemePreview).toHaveBeenCalledWith('tokyo-night')
-    expect(themePreference.value).toBe('system')
-
-    api.selectThemeFromModal('tokyo-night')
-    expect(themePreference.value).toBe('tokyo-night')
-    expect(themePickerVisible.value).toBe(false)
-    expect(themePickerQuery.value).toBe('')
-    expect(themePickerActiveIndex.value).toBe(0)
-    scope.stop()
-  })
 })
 
 describe('useAppShellModalInteractions palette availability guard', () => {

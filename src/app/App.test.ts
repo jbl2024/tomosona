@@ -26,11 +26,16 @@ const { stub } = vi.hoisted(() => ({
     name,
     inheritAttrs: false,
     props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery',
-      'newFileModalVisible', 'newFilePathInput', 'newFileModalError', 'activeDocumentPath'],
+      'newFileModalVisible', 'newFilePathInput', 'newFileModalError', 'activeDocumentPath',
+      'quickOpenVisible', 'quickOpenQuery', 'settingsVisible', 'themePickerVisible'],
     setup(props, { slots, emit, expose }) {
       if (name === 'EditorPaneGrid') {
-        expose({ focusEditor: () => {}, getPaneScrollTop: () => 0, setPaneScrollTop: () => {} })
+        expose({
+          focusEditor: () => {}, getPaneScrollTop: () => 0, setPaneScrollTop: () => {},
+          getSelectionText: () => '', getSelectionMarkdown: () => '',
+        })
       }
+      if (name === 'AppShellWorkspaceSurface') expose({ getSelectedFilePath: () => null })
       // Exercise App's props/events contract while keeping domain views stubbed.
       return () => h('div', {
         'data-stub': name,
@@ -42,6 +47,35 @@ const { stub } = vi.hoisted(() => ({
         ...(name === 'AppShellChromeSurface' ? [
           h('button', { 'data-action': 'shortcuts', onClick: () => emit('open-shortcuts') }, 'Shortcuts'),
           h('button', { 'data-action': 'close-workspace', onClick: () => emit('close-workspace') }, 'Close workspace'),
+          h('button', { 'data-action': 'command-palette', onClick: () => emit('open-command-palette') }, 'Commands'),
+          h('button', { 'data-action': 'theme-picker', onClick: () => emit('open-theme-picker') }, 'Themes'),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.quickOpenVisible ? [
+          h('div', { 'data-modal': 'quick-open' }, [
+            h('input', {
+              'data-quick-open-input': 'true', value: props.quickOpenQuery,
+              onInput: (event: Event) => emit('update-quick-open-query', (event.target as HTMLInputElement).value),
+            }),
+            h('button', {
+              'data-action': 'palette-settings',
+              onClick: () => emit('quick-open-select-palette-result', {
+                kind: 'command', actionId: 'open-settings', label: 'Settings', matchKind: 'exact',
+              }),
+            }, 'Settings'),
+          ]),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.settingsVisible ? [
+          h('div', { 'data-modal': 'settings' }, [
+            h('button', { 'data-action': 'close-settings', onClick: () => emit('close-settings') }, 'Close settings'),
+          ]),
+        ] : []),
+        ...(name === 'AppShellOverlays' && props.themePickerVisible ? [
+          h('div', { 'data-modal': 'theme-picker' }, [
+            h('input', { 'data-theme-picker-input': 'true' }),
+            h('button', { 'data-action': 'preview-theme', onClick: () => emit('theme-picker-preview', 'tokyo-night') }, 'Preview'),
+            h('button', { 'data-action': 'select-theme', onClick: () => emit('theme-picker-select', 'tokyo-night') }, 'Select'),
+            h('button', { 'data-action': 'cancel-theme', onClick: () => emit('close-theme-picker') }, 'Cancel'),
+          ]),
         ] : []),
         ...(name === 'AppShellWorkspaceSurface' ? [
           h('button', { 'data-action': 'select-workspace', onClick: () => emit('select-working-folder') }, 'Open workspace'),
@@ -264,6 +298,45 @@ describe('App shell integration', () => {
     click(el, 'close-shortcuts')
     await nextTick()
     expect(el.querySelector('[data-modal="shortcuts"]')).toBeNull()
+  })
+
+  it('opens settings from the command palette and resets the palette on reopening', async () => {
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    click(el, 'command-palette')
+    await vi.waitFor(() => expect(el.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.value).toBe('>'))
+    click(el, 'palette-settings')
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-modal="quick-open"]')).toBeNull()
+      expect(el.querySelector('[data-modal="settings"]')).not.toBeNull()
+    })
+    click(el, 'close-settings')
+    await nextTick()
+    expect(el.querySelector('[data-modal="settings"]')).toBeNull()
+    click(el, 'command-palette')
+    await vi.waitFor(() => expect(el.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.value).toBe('>'))
+  })
+
+  it('rolls back a canceled theme preview and persists only a confirmed selection', async () => {
+    window.localStorage.setItem('tomosona.theme.preference', 'tomosona-light')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    click(el, 'theme-picker')
+    await nextTick()
+    click(el, 'preview-theme')
+    expect(document.documentElement.dataset.theme).toBe('tokyo-night')
+    expect(window.localStorage.getItem('tomosona.theme.preference')).toBe('tomosona-light')
+    click(el, 'cancel-theme')
+    await nextTick()
+    expect(document.documentElement.dataset.theme).toBe('tomosona-light')
+    expect(el.querySelector('[data-modal="theme-picker"]')).toBeNull()
+    click(el, 'theme-picker')
+    await nextTick()
+    click(el, 'select-theme')
+    await nextTick()
+    expect(window.localStorage.getItem('tomosona.theme.preference')).toBe('tokyo-night')
+    expect(document.documentElement.dataset.theme).toBe('tokyo-night')
+    expect(el.querySelector('[data-modal="theme-picker"]')).toBeNull()
   })
 
   it('clears workspace state and persistence when opening the selected folder fails', async () => {
