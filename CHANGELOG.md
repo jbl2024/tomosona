@@ -1,5 +1,14 @@
 # Changelog
 
+## [20261206.2] - 2026-12-06
+
+### Added
+- feat(preview): paginate docx preview into sheets using the document page size (599c1a8f)
+
+### Fixed
+- fix(preview): neutralize pandoc template body styles and tighten page margins (11531369)
+- fix(preview): render pandoc/docx preview as a white page with normal line spacing (d9620d36)
+
 ## [20261206.1] - 2026-12-06
 
 ### Fixed
