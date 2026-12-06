@@ -1388,38 +1388,39 @@ fn decorate_pandoc_html(html: String, title: &str) -> String {
     let injection = format!(
         r#"{}<style>
 html {{
-  background: #f4f7fb;
+  background: #e8ebf1;
 }}
 body {{
   margin: 0;
   padding: 0;
-  background: #f4f7fb;
+  background: #e8ebf1;
   color: #1a1a18;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.5;
+  font-family: Calibri, Carlito, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.4;
   -webkit-font-variant-ligatures: none;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0;
 }}
 .pandoc-preview-shell {{
   margin: 0;
-  padding: 0 0 2rem;
+  padding: 2.5rem 1.25rem 3rem;
 }}
 .pandoc-preview {{
   width: 800px;
   margin: 0 auto;
   box-sizing: border-box;
-  padding-left: 5rem;
-  padding-right: 2rem;
-  min-height: 100vh;
-  --pandoc-scale: 0.88;
+  padding: 3rem 4rem;
+  min-height: calc(100vh - 5.5rem);
+  background: #ffffff;
+  color: #1a1a18;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 14px 36px rgba(16, 24, 40, 0.16);
+  --pandoc-scale: 1;
   outline: none;
   word-wrap: break-word;
-  white-space: pre-wrap;
-  white-space: break-spaces;
+  overflow-wrap: break-word;
   font-size: calc(1rem * var(--pandoc-scale, 1));
-  color: #1a1a18;
-  line-height: 1.5;
+  line-height: 1.4;
 }}
 .pandoc-preview > * {{
   position: relative;
@@ -1546,62 +1547,23 @@ body {{
 }}
 @media (max-width: 840px) {{
 .pandoc-preview-shell {{
-  padding: 0 1rem 1rem;
+  padding: 0.75rem 0.5rem 1.5rem;
 }}
 .pandoc-preview {{
   width: 100%;
-  padding-left: 1rem;
-  padding-right: 1rem;
-}}
-}}
-@media (max-width: 840px) {{
-body {{
-  padding-top: 0.5rem;
+  min-height: calc(100vh - 2.25rem);
+  padding: 1.5rem 1.25rem;
 }}
 }}
 @media (prefers-color-scheme: dark) {{
 html {{
-  background: #1b1f28;
+  background: #14171d;
 }}
 body {{
-  background: #1b1f28;
-  color: #dbe3ec;
+  background: #14171d;
 }}
 .pandoc-preview {{
-  color: #dbe3ec;
-}}
-.pandoc-preview h1,
-.pandoc-preview h2,
-.pandoc-preview h3,
-.pandoc-preview h4 {{
-  color: #f5f8fc;
-}}
-.pandoc-preview h5 {{
-  color: #cbd5e1;
-}}
-.pandoc-preview h6 {{
-  color: #94a3b8;
-}}
-.pandoc-preview :not(pre) > code {{
-  background: #20252d;
-}}
-.pandoc-preview table,
-.pandoc-preview pre {{
-  background: #20252d;
-  border-color: #39424d;
-}}
-.pandoc-preview th,
-.pandoc-preview td {{
-  border-color: #39424d;
-}}
-.pandoc-preview th {{
-  background: #2a303a;
-}}
-.pandoc-preview blockquote {{
-  border-inline-start-color: transparent;
-}}
-.pandoc-preview a {{
-  color: #8bc3ff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.55);
 }}
 }}
 </style>
@@ -2266,6 +2228,23 @@ mod tests {
         assert!(decorated.contains("<body class=\"doc\" data-kind=\"pandoc\"><div class=\"pandoc-preview-shell\"><article class=\"pandoc-preview\">"));
         assert!(decorated.contains("<main>Preview</main>"));
         assert!(decorated.contains("</article></div></body>"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_renders_white_page_without_preserved_whitespace() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><p>Hello</p></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview");
+
+        // The preview reads as a white sheet of paper on a muted backdrop.
+        assert!(decorated.contains("background: #ffffff;"));
+        assert!(decorated.contains("box-shadow:"));
+        assert!(decorated.contains("padding: 3rem 4rem;"));
+        // Pandoc emits one block per source line; preserving whitespace would
+        // turn each of those newlines into an extra rendered blank line.
+        assert!(!decorated.contains("white-space: pre-wrap"));
+        assert!(!decorated.contains("white-space: break-spaces"));
+        assert!(decorated.contains("overflow-wrap: break-word;"));
     }
 
     #[test]

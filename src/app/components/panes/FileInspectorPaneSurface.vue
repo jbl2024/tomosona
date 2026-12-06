@@ -117,41 +117,44 @@ ${rootVars}
 }
 html {
   color-scheme: ${theme.colorScheme};
-  background: var(--app-bg, var(--surface-bg, #f9f9f8));
+  background: var(--surface-muted, var(--app-bg, #e8ebf1));
 }
 body {
   margin: 0;
-  background: var(--app-bg, var(--surface-bg, #f9f9f8));
+  background: var(--surface-muted, var(--app-bg, #e8ebf1));
   color: var(--text-main, #1a1a18);
-  font-family: var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
-  line-height: var(--line-height-normal, 1.5);
+  font-family: Calibri, Carlito, var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
+  line-height: 1.4;
   -webkit-font-variant-ligatures: none;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0;
 }
 .pandoc-preview-shell {
   margin: 0;
-  padding: 0 0 2rem;
+  padding: 2.5rem 1.25rem 3rem;
 }
 .pandoc-preview {
   width: 800px;
   margin: 0 auto;
   box-sizing: border-box;
-  padding-left: 5rem;
-  padding-right: 2rem;
+  padding: 3rem 4rem;
   position: relative;
-  min-height: 100%;
-  --pandoc-scale: 0.88;
+  min-height: calc(100vh - 5.5rem);
+  background: #ffffff;
+  color: #1a1a18;
+  border-radius: 3px;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--shadow-color, #101828) 10%, transparent),
+    0 14px 36px color-mix(in srgb, var(--shadow-color, #101828) 18%, transparent);
+  --pandoc-scale: 1;
   outline: none;
   word-wrap: break-word;
-  white-space: pre-wrap;
-  white-space: break-spaces;
+  overflow-wrap: break-word;
   -webkit-font-variant-ligatures: none;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0;
-  color: var(--text-main, #1a1a18);
-  font-family: var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
-  line-height: var(--line-height-normal, 1.5);
+  font-family: Calibri, Carlito, var(--font-editor, var(--font-sans, ui-sans-serif, system-ui, sans-serif));
+  line-height: 1.4;
 }
 .pandoc-preview p {
   font-size: calc(var(--editor-font-size-base, 1rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
@@ -166,47 +169,47 @@ body {
   font-weight: 580;
   line-height: 1.35;
   margin: 0.68rem 0 0.45rem;
-  color: var(--text-main, #1a1a18);
+  color: #1a1a18;
 }
 .pandoc-preview h2 {
   font-size: calc(var(--editor-heading-2-size, 1.6rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   line-height: 1.35;
   margin: 0.95rem 0 0.8rem;
-  color: var(--text-main, #1a1a18);
+  color: #1a1a18;
 }
 .pandoc-preview h3 {
   font-size: calc(var(--editor-heading-3-size, 1.35rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   line-height: 1.35;
   margin: 0.75rem 0 0.45rem;
-  color: var(--text-main, #1a1a18);
+  color: #1a1a18;
 }
 .pandoc-preview h4 {
   font-size: calc(var(--editor-heading-4-size, 1.18rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   font-weight: 560;
   line-height: 1.35;
   margin: 0.62rem 0 0.35rem;
-  color: var(--editor-heading-4, var(--text-main, #1a1a18));
+  color: #1a1a18;
 }
 .pandoc-preview h5 {
   font-size: calc(var(--editor-heading-5-size, 1.04rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   font-weight: 540;
   line-height: 1.35;
   margin: 0.5rem 0 0.28rem;
-  color: var(--editor-heading-5, var(--text-soft, #5c5c56));
+  color: #44576b;
 }
 .pandoc-preview h6 {
   font-size: calc(var(--editor-heading-6-size, 0.94rem) * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   font-weight: 520;
   line-height: 1.35;
   margin: 0.45rem 0 0.22rem;
-  color: var(--editor-heading-6, var(--text-dim, #7b7b73));
+  color: #66788b;
 }
 .pandoc-preview :not(pre) > code {
   border-radius: 0.34rem;
   padding: 0.06rem 0.38rem;
   font-size: 0.92em;
   font-family: var(--font-code, ui-monospace, SFMono-Regular, monospace);
-  background: var(--editor-code-bg, var(--surface-subtle, #edf2f8));
+  background: #edf2f8;
 }
 .pandoc-preview ul,
 .pandoc-preview ol {
@@ -250,18 +253,18 @@ body {
   border-collapse: separate;
   border-spacing: 0;
   margin: 0.36rem 0;
-  border: 1px solid var(--editor-table-border, var(--border-subtle, #d5dde8));
+  border: 1px solid #d5dde8;
   border-radius: 0.52rem;
   overflow: hidden;
-  background: var(--editor-table-bg, var(--surface-bg, #ffffff));
+  background: #ffffff;
   font-size: calc(0.82rem * var(--editor-zoom, 1) * var(--pandoc-scale, 1));
   line-height: 1.3;
   table-layout: fixed;
 }
 .pandoc-preview th,
 .pandoc-preview td {
-  border-right: 1px solid var(--editor-table-cell-border, var(--border-subtle, #d5dde8));
-  border-bottom: 1px solid var(--editor-table-cell-border, var(--border-subtle, #d5dde8));
+  border-right: 1px solid #d5dde8;
+  border-bottom: 1px solid #d5dde8;
   padding: 0.24rem 0.34rem;
   vertical-align: top;
   text-align: left;
@@ -283,25 +286,22 @@ body {
 }
 .pandoc-preview th {
   font-weight: 640;
-  background: var(
-    --editor-table-header-bg,
-    color-mix(in srgb, var(--surface-muted, #edf2f8) 70%, var(--surface-bg, #ffffff))
-  );
-  color: var(--editor-table-header-text, var(--text-main, #1a1a18));
+  background: #edf2f8;
+  color: #16202d;
 }
 .pandoc-preview tbody tr:hover td {
-  background: var(--editor-table-hover, transparent);
+  background: #f4f7fb;
 }
 .pandoc-preview td.selectedCell,
 .pandoc-preview th.selectedCell {
-  background: var(--editor-table-selection, transparent);
+  background: transparent;
 }
 .pandoc-preview pre {
-  border: 1px solid var(--editor-table-cell-border, var(--border-subtle, #d5dde8));
+  border: 1px solid #d5dde8;
   border-radius: 0.6rem;
   padding: 0.8rem;
   overflow: auto;
-  background: var(--surface-bg, #ffffff);
+  background: #ffffff;
   font-family: var(--font-code, ui-monospace, SFMono-Regular, monospace);
 }
 .pandoc-preview blockquote {
@@ -320,17 +320,17 @@ body {
   max-width: 100%;
 }
 .pandoc-preview a {
-  color: var(--editor-link, var(--accent, #1f5f9b));
+  color: #1f5f9b;
 }
 @media (max-width: 840px) {
   .pandoc-preview-shell {
-    padding: 0 1rem 1rem;
+    padding: 0.75rem 0.5rem 1.5rem;
   }
 
   .pandoc-preview {
     width: 100%;
-    padding-left: 1rem;
-    padding-right: 1rem;
+    min-height: calc(100vh - 2.25rem);
+    padding: 1.5rem 1.25rem;
   }
 }
 </style>
