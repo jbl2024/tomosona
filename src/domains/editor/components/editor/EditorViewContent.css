@@ -202,7 +202,8 @@
    Nested paragraphs (lists, tables and quotes) keep their own layout. */
 .editor-holder .ProseMirror > p.is-empty {
   margin: 0;
-  line-height: 1;
+  font-size: calc(var(--editor-font-size-base) * var(--editor-zoom, 1) * 0.6);
+  line-height: inherit;
 }
 
 /* The blank line already separates these blocks; avoid stacking title margins. */
