@@ -1,5 +1,18 @@
 # Changelog
 
+## [20261206.4] - 2026-12-06
+
+### Changed
+- refactor(fs): finish responsibility split of fs_ops and fs_preview (4f706641)
+- chore(lint): remove unused Rust imports (707ab94f)
+- docs(openspec): finalize and archive codebase quality refactoring (9ff7ec45)
+- refactor(app): move dictionary modal lifecycle into utility controller (dd90eed6)
+- refactor(app): move overflow and zoom state into controllers (e6f6369c)
+- refactor(app): move shell state into workflow controllers (f231c29f)
+- refactor(app): extract palette routing and protection status (9350a30a)
+- refactor(app): consolidate workspace entry form workflows (9b466bfb)
+- refactor: improve codebase structure and test coverage (70b25b2b)
+
 ## [20261206.3] - 2026-12-06
 
 ### Changed
