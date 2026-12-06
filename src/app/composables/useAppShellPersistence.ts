@@ -1,4 +1,4 @@
-import { watch, type Ref } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { serializeLayout, type MultiPaneLayout } from './useMultiPaneWorkspaceState'
 import type { SidebarMode } from './useWorkspaceState'
 import type { ThemePreference } from './useAppTheme'
@@ -17,6 +17,7 @@ import {
  * - Keep App.vue focused on orchestration and rendering.
  */
 
+/** Theme preference and lifecycle callbacks persisted by the shell. */
 export type UseAppShellPersistenceThemePort = {
   themePreference: Ref<ThemePreference>
   loadThemePreference: () => void
@@ -24,22 +25,27 @@ export type UseAppShellPersistenceThemePort = {
   applyTheme: () => void
 }
 
+/** Workspace UI preference synchronized with session storage. */
 export type UseAppShellPersistenceWorkspacePort = {
   sidebarMode: Ref<SidebarMode>
 }
 
+/** Existing shell state and storage keys; the controller owns the shared zoom ref. */
 export type UseAppShellPersistenceOptions = {
   theme: UseAppShellPersistenceThemePort
   workspace: UseAppShellPersistenceWorkspacePort
   layout: Ref<MultiPaneLayout>
-  editorZoom: Ref<number>
   storageKeys: AppShellStorageKeys
 }
 
 /**
- * Owns shell persistence wiring for theme, sidebar mode, editor zoom, and pane layout.
+ * Owns shell persistence wiring and the editor zoom ref shared with chrome actions.
+ * Zoom synchronization reads the editor when available and otherwise uses stored defaults;
+ * it does not persist previews or write a new preference while hydrating.
  */
 export function useAppShellPersistence(options: UseAppShellPersistenceOptions) {
+  const editorZoom = ref(1)
+
   function loadSavedSidebarMode() {
     if (typeof window === 'undefined') return
     const mode = readPersistedSidebarMode(options.storageKeys.sidebarMode)
@@ -51,10 +57,10 @@ export function useAppShellPersistence(options: UseAppShellPersistenceOptions) {
   function syncEditorZoom(getZoom?: () => number) {
     const viaEditor = getZoom?.()
     if (typeof viaEditor === 'number' && Number.isFinite(viaEditor)) {
-      options.editorZoom.value = clampEditorZoom(viaEditor)
+      editorZoom.value = clampEditorZoom(viaEditor)
       return
     }
-    options.editorZoom.value = readPersistedEditorZoom(options.storageKeys.editorZoom)
+    editorZoom.value = readPersistedEditorZoom(options.storageKeys.editorZoom)
   }
 
   function initializeShellPersistence() {
@@ -90,6 +96,7 @@ export function useAppShellPersistence(options: UseAppShellPersistenceOptions) {
   )
 
   return {
+    editorZoom,
     initializeShellPersistence,
     syncEditorZoom
   }

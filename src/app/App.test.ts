@@ -27,12 +27,14 @@ const { stub } = vi.hoisted(() => ({
     inheritAttrs: false,
     props: ['hasWorkspace', 'workingFolderPath', 'shortcutsModalVisible', 'shortcutsFilterQuery',
       'newFileModalVisible', 'newFilePathInput', 'newFileModalError', 'activeDocumentPath',
-      'quickOpenVisible', 'quickOpenQuery', 'settingsVisible', 'themePickerVisible'],
+      'quickOpenVisible', 'quickOpenQuery', 'settingsVisible', 'themePickerVisible',
+      'overflowMenuOpen', 'zoomPercentLabel'],
     setup(props, { slots, emit, expose }) {
       if (name === 'EditorPaneGrid') {
         expose({
           focusEditor: () => {}, getPaneScrollTop: () => 0, setPaneScrollTop: () => {},
           getSelectionText: () => '', getSelectionMarkdown: () => '',
+          zoomIn: () => 1.4, zoomOut: () => 0.9, resetZoom: () => 1,
         })
       }
       if (name === 'AppShellWorkspaceSurface') expose({ getSelectedFilePath: () => null })
@@ -43,12 +45,21 @@ const { stub } = vi.hoisted(() => ({
         'data-has-workspace': String(props.hasWorkspace),
         'data-shortcuts-filter': props.shortcutsFilterQuery,
         'data-active-file': props.activeDocumentPath,
+        'data-zoom': props.zoomPercentLabel,
       }, [
         ...(name === 'AppShellChromeSurface' ? [
           h('button', { 'data-action': 'shortcuts', onClick: () => emit('open-shortcuts') }, 'Shortcuts'),
           h('button', { 'data-action': 'close-workspace', onClick: () => emit('close-workspace') }, 'Close workspace'),
           h('button', { 'data-action': 'command-palette', onClick: () => emit('open-command-palette') }, 'Commands'),
           h('button', { 'data-action': 'theme-picker', onClick: () => emit('open-theme-picker') }, 'Themes'),
+          h('button', { 'data-action': 'overflow', onClick: () => emit('toggle-overflow') }, 'Menu'),
+        ] : []),
+        ...(name === 'AppShellChromeSurface' && props.overflowMenuOpen ? [
+          h('div', { 'data-menu': 'overflow' }, [
+            h('button', { 'data-action': 'zoom-in', onClick: () => emit('zoom-in') }, 'Zoom in'),
+            h('button', { 'data-action': 'zoom-out', onClick: () => emit('zoom-out') }, 'Zoom out'),
+            h('button', { 'data-action': 'reset-zoom', onClick: () => emit('reset-zoom') }, 'Reset zoom'),
+          ]),
         ] : []),
         ...(name === 'AppShellOverlays' && props.quickOpenVisible ? [
           h('div', { 'data-modal': 'quick-open' }, [
@@ -337,6 +348,31 @@ describe('App shell integration', () => {
     expect(window.localStorage.getItem('tomosona.theme.preference')).toBe('tokyo-night')
     expect(document.documentElement.dataset.theme).toBe('tokyo-night')
     expect(el.querySelector('[data-modal="theme-picker"]')).toBeNull()
+  })
+
+  it('hydrates zoom, refreshes it when opening overflow, and reflects editor zoom actions', async () => {
+    window.localStorage.setItem('tomosona:editor:zoom', '1.25')
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    const chrome = el.querySelector('[data-stub="AppShellChromeSurface"]')!
+    expect(chrome.getAttribute('data-zoom')).toBe('125%')
+    expect(el.querySelector('[data-menu="overflow"]')).toBeNull()
+    window.localStorage.setItem('tomosona:editor:zoom', '1.5')
+    click(el, 'overflow')
+    await nextTick()
+    expect(chrome.getAttribute('data-zoom')).toBe('150%')
+    click(el, 'zoom-in')
+    await nextTick()
+    expect(chrome.getAttribute('data-zoom')).toBe('140%')
+    click(el, 'zoom-out')
+    await nextTick()
+    expect(chrome.getAttribute('data-zoom')).toBe('90%')
+    click(el, 'reset-zoom')
+    await nextTick()
+    expect(chrome.getAttribute('data-zoom')).toBe('100%')
+    click(el, 'overflow')
+    await nextTick()
+    expect(el.querySelector('[data-menu="overflow"]')).toBeNull()
   })
 
   it('clears workspace state and persistence when opening the selected folder fails', async () => {

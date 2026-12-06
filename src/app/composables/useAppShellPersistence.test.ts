@@ -17,10 +17,54 @@ function resetStorage() {
   window.localStorage.clear()
 }
 
+const scopes: ReturnType<typeof effectScope>[] = []
+
+function harness() {
+  const scope = effectScope()
+  scopes.push(scope)
+  return scope.run(() => useAppShellPersistence({
+    theme: {
+      themePreference: ref<ThemePreference>('system'),
+      loadThemePreference: vi.fn(), persistThemePreference: vi.fn(), applyTheme: vi.fn()
+    },
+    workspace: { sidebarMode: ref<'explorer' | 'favorites' | 'search'>('explorer') },
+    layout: ref(createInitialLayout()),
+    storageKeys: { sidebarMode: 'shell:sidebar', editorZoom: 'shell:zoom', multiPane: 'shell:layout' }
+  }))!
+}
+
 describe('useAppShellPersistence', () => {
   afterEach(() => {
+    for (const scope of scopes.splice(0)) scope.stop()
     resetStorage()
     vi.restoreAllMocks()
+  })
+
+  it('owns independent zoom refs and hydrates them without overwriting storage', () => {
+    window.localStorage.setItem('shell:zoom', '1.25')
+    const first = harness()
+    const second = harness()
+    expect(first.editorZoom.value).toBe(1)
+    first.initializeShellPersistence()
+    expect(first.editorZoom.value).toBe(1.25)
+    expect(second.editorZoom.value).toBe(1)
+    first.syncEditorZoom(() => 1.4)
+    expect(first.editorZoom.value).toBe(1.4)
+    expect(window.localStorage.getItem('shell:zoom')).toBe('1.25')
+  })
+
+  it.each([['invalid', 1], ['NaN', 1], ['0.1', 0.8], ['2', 1.6]])('hydrates stored zoom %s as %s', (stored, expected) => {
+    window.localStorage.setItem('shell:zoom', String(stored))
+    const api = harness()
+    api.initializeShellPersistence()
+    expect(api.editorZoom.value).toBe(expected)
+  })
+
+  it.each([NaN, Infinity, -Infinity])('uses storage when the editor reports %s', (value) => {
+    window.localStorage.setItem('shell:zoom', '1.25')
+    const api = harness()
+    api.syncEditorZoom(() => value)
+    expect(api.editorZoom.value).toBe(1.25)
   })
 
   it('hydrates stored shell state and keeps persistence in sync', async () => {
@@ -35,7 +79,6 @@ describe('useAppShellPersistence', () => {
     const themePersist = vi.fn()
     const themeApply = vi.fn()
     const sidebarMode = ref<'explorer' | 'favorites' | 'search'>('explorer')
-    const editorZoom = ref(1)
     const layout = useMultiPaneWorkspaceState(createInitialLayout()).layout
 
     const scope = effectScope()
@@ -50,7 +93,6 @@ describe('useAppShellPersistence', () => {
         sidebarMode,
       },
       layout,
-      editorZoom,
       storageKeys: {
         sidebarMode: 'shell:sidebar',
         editorZoom: 'shell:zoom',
@@ -58,7 +100,9 @@ describe('useAppShellPersistence', () => {
       }
     }))
 
-    api?.initializeShellPersistence()
+    if (!api) throw new Error('Expected shell persistence controller')
+    const { editorZoom } = api
+    api.initializeShellPersistence()
     expect(themeLoad).toHaveBeenCalled()
     expect(themePreference.value).toBe('tomosona-dark')
     expect(sidebarMode.value).toBe('favorites')

@@ -247,11 +247,8 @@ const topbarRef = ref<AppShellChromeSurfaceExposed | null>(null)
 const propertiesPreview = ref<PropertyPreviewRow[]>([])
 const propertyParseErrorCount = ref(0)
 const virtualDocs = ref<Record<string, VirtualDoc>>({})
-// These remaining shell refs will move with their chrome/dictionary workflows.
-const overflowMenuOpen = ref(false)
-const editorZoom = ref(1)
+// Dictionary state remains local until its modal workflow owns it.
 const spellcheckDictionaryModalVisible = ref(false)
-const closeOverflowMenu = () => { overflowMenuOpen.value = false }
 
 const {
   terminalVisible,
@@ -307,7 +304,7 @@ const {
   actionPort: {
     rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
     restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
-    closeOverflowMenu
+    closeOverflowMenu: () => closeOverflowMenu()
   },
   domPort: {
     focusShortcutsFilterInput: () => document.querySelector<HTMLInputElement>('[data-shortcuts-filter="true"]')?.focus()
@@ -319,7 +316,7 @@ const themePicker = useAppThemePicker({
   getItems: () => themePickerItems.value,
   isQuickOpenVisible: () => quickOpenVisible.value,
   closeQuickOpen,
-  closeOverflowMenu,
+  closeOverflowMenu: () => closeOverflowMenu(),
   rememberFocusBeforeModalOpen: () => rememberFocusBeforeModalOpen(),
   restoreFocusAfterModalClose: () => restoreFocusAfterModalClose(),
   focusThemePickerInput: () => document.querySelector<HTMLInputElement>('[data-theme-picker-input="true"]')?.focus(),
@@ -372,14 +369,39 @@ const shellPersistence = useAppShellPersistence({
     sidebarMode: workspace.sidebarMode,
   },
   layout: multiPane.layout,
-  editorZoom,
   storageKeys: {
     sidebarMode: VIEW_MODE_STORAGE_KEY,
     editorZoom: EDITOR_ZOOM_STORAGE_KEY,
     multiPane: MULTI_PANE_STORAGE_KEY
   }
 })
+const { editorZoom } = shellPersistence
 const showDebugTools = import.meta.env.DEV
+const chromeRuntime = useAppShellChromeRuntime({
+  editorRef,
+  editorZoom,
+  closeHistoryMenu: () => closeHistoryMenu(),
+  openDesignSystemDebugModal: () => openDesignSystemDebugModal(),
+  showDebugTools,
+  syncEditorZoom: (getZoom) => shellPersistence.syncEditorZoom(getZoom)
+})
+const {
+  overflowMenuOpen,
+  closeOverflowMenu,
+  leftPaneWidth,
+  rightPaneWidth,
+  beginResize,
+  onPointerMove,
+  stopResize,
+  toggleOverflowMenu,
+  openDesignSystemDebugFromOverflow,
+  zoomInFromOverflow,
+  zoomOutFromOverflow,
+  resetZoomFromOverflow,
+  zoomInFromPalette,
+  zoomOutFromPalette,
+  resetZoomFromPalette,
+} = chromeRuntime
 const appVersion = packageJson.version
 let shellOpenFlow: ReturnType<typeof useAppShellOpenFlow> | null = null
 
@@ -1333,31 +1355,6 @@ const {
   onGlobalPointerDown: onGlobalPointerDownInternal,
   dispose: disposeHistoryUi
 } = historyUi
-const chromeRuntime = useAppShellChromeRuntime({
-  editorRef,
-  editorZoom,
-  overflowMenuOpen,
-  closeHistoryMenu: () => closeHistoryMenu(),
-  closeOverflowMenu: () => closeOverflowMenu(),
-  openDesignSystemDebugModal: () => openDesignSystemDebugModal(),
-  showDebugTools,
-  syncEditorZoom: (getZoom) => shellPersistence.syncEditorZoom(getZoom)
-})
-const {
-  leftPaneWidth,
-  rightPaneWidth,
-  beginResize,
-  onPointerMove,
-  stopResize,
-  toggleOverflowMenu,
-  openDesignSystemDebugFromOverflow,
-  zoomInFromOverflow,
-  zoomOutFromOverflow,
-  resetZoomFromOverflow,
-  zoomInFromPalette,
-  zoomOutFromPalette,
-  resetZoomFromPalette,
-} = chromeRuntime
 const commands = useAppShellCommands({
   workspacePort: {
     hasWorkspace: filesystem.hasWorkspace,

@@ -41,7 +41,7 @@
 
 ## 7. Decompose App.vue shell component
 
-- [ ] 7.1 Extract cohesive reactive workflows from `App.vue`, with state and handlers owned together. Workspace entry forms now live in `useAppShellWorkspaceEntries`, active protection state in `useActivePageProtection`; `useAppShellModalState` has been deleted: terminal, utility modals, palette lifecycle and theme picker own their state. The remaining local chrome/zoom/dictionary refs and other inline groups still require real workflow ownership.
+- [ ] 7.1 Extract cohesive reactive workflows from `App.vue`, with state and handlers owned together. Workspace entry forms now live in `useAppShellWorkspaceEntries`, active protection state in `useActivePageProtection`; `useAppShellModalState` has been deleted: terminal, utility modals, palette lifecycle and theme picker own their state. Overflow now belongs to `useAppShellChromeRuntime`, zoom to `useAppShellPersistence`; the dictionary modal ref and other inline groups still require real workflow ownership.
 - [ ] 7.2 Extract inline handler functions (e.g., `onQuickOpenSelectPaletteResult`, `onBreadcrumbAction`, `refreshActiveProtection`) into the appropriate existing shell composables; verify `make test-front` passes. IN PROGRESS: workspace entry form state and modal handlers now live with submission logic in useAppShellWorkspaceEntries; palette result/Tab-menu/breadcrumb handlers now live in `useAppShellResultActions`, and active protection status and its event lifecycle in `useActivePageProtection`; terminal and settings state/handlers now have their workflow owners; the remaining editor/pane handlers still need theirs.
 - [ ] 7.3 Verify `App.vue` is under 800 lines after extraction and `make test-front` passes fully. NOT MET: App.vue remains above 800 lines; continue extracting workflows with their state and handlers, preserving behavior and integration coverage.
 
@@ -51,9 +51,11 @@
 
 - [x] 7.6 Delete `useAppShellModalState` and own terminal state in `useAppShellTerminal`, utility modal/settings state in `useAppShellModals`, palette lifecycle state in `useAppShellQuickOpen`, and theme preview state in `useAppThemePicker`. Keep result derivation and command execution in existing controllers. Cover workspace gating, deferred focus, palette loading/cancellation, preview rollback/confirmation and App palette-to-settings/theme flows. Verified 85 targeted tests, 268 frontend files / 1759 passed (1 todo), and TypeScript. `App.vue`: 2557 to 2529 lines; chrome/zoom/dictionary refs remain local for later migration.
 
+- [x] 7.7 Own overflow state and close/toggle actions in `useAppShellChromeRuntime`, and own the shared zoom ref in `useAppShellPersistence`; remove their local refs from `App.vue`. Preserve history dismissal, zoom refresh on menu open, finite-value clamping and stored fallback. Verified 30 targeted tests, full frontend suite (268 files / 1776 passed, 1 todo), and TypeScript. App integration covers persisted zoom, menu reopen refresh and zoom in/out/reset. `App.vue`: 2529 to 2526 lines; dictionary state remains local.
+
 ## 8. Final verification
 
-- [x] 8.1 Run `make test-front` (full frontend suite) and verify all tests pass. RESULT: 268 files, 1759 tests passed, 1 todo.
+- [x] 8.1 Run `make test-front` (full frontend suite) and verify all tests pass. RESULT: 268 files, 1776 tests passed, 1 todo.
 - [ ] 8.2 Run `cargo check` in `src-tauri` and verify no errors or new warnings. Previous `cargo test --lib`: 151 tests passed. Review found 11 library warnings and 13 test-build warnings; remove unused imports and handle ignored Results before marking this complete.
 - [x] 8.3 Run `npx vue-tsc --noEmit` and verify no type errors. RESULT: clean.
 
