@@ -1,5 +1,15 @@
 # Changelog
 
+## [20261206.3] - 2026-12-06
+
+### Changed
+- style(editor): reduce editable blank line height (3801dcd1)
+
+### Fixed
+- fix(editor): keep block cursor full size on compact empty lines (d740b2f7)
+- fix(editor): open linked notes at the first paragraph (66591207)
+- fix(editor): reset holder scroll to top when opening a not-yet-loaded file via link (06f39f0e)
+
 ## [20261206.2] - 2026-12-06
 
 ### Added
