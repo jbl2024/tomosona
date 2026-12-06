@@ -153,6 +153,12 @@ describe('FileInspectorPaneSurface', () => {
     // neutralize pandoc's own template styles (body max-width/padding) so the page stays centered
     expect(iframe?.getAttribute('srcdoc')).toContain('max-width: none;')
     expect(iframe?.getAttribute('srcdoc')).toContain('scrollbar-gutter: stable both-edges;')
+    // docx page breaks render as separate sheets stacked with a gap
+    expect(iframe?.getAttribute('srcdoc')).toContain('flex-direction: column;')
+    expect(iframe?.getAttribute('srcdoc')).toContain('gap: 1.5rem;')
+    // in-iframe paginator is injected so docx page size splits the preview into sheets
+    expect(iframe?.getAttribute('srcdoc')).toContain('paginatePandocPreview')
+    expect(iframe?.getAttribute('srcdoc')).toContain('data-page-h')
     expect(iframe?.getAttribute('srcdoc')).toContain('overflow-wrap: break-word;')
     expect(iframe?.getAttribute('srcdoc')).not.toContain('white-space: pre-wrap')
     expect(iframe?.getAttribute('srcdoc')).not.toContain('white-space: break-spaces')

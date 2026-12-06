@@ -9,6 +9,7 @@ use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
+use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use rfd::FileDialog;
@@ -1366,7 +1367,121 @@ fn inject_into_head(html: &str, injection: &str) -> Option<String> {
     Some(decorated)
 }
 
-fn wrap_body_contents(html: &str) -> Option<String> {
+/// Private-use sentinel injected into docx XML at each page break so the
+/// pandoc HTML output can be split back into pages. Pandoc itself flattens
+/// `<w:br w:type="page"/>` into a plain `<br />`, indistinguishable from a
+/// soft line break, so the breaks must be marked before conversion.
+const PAGE_BREAK_SENTINEL: char = '\u{E000}';
+
+/// Returns the bounds of the next `<w:br .../>` or `<w:lastRenderedPageBreak/>`
+/// tag in `remainder`, if any.
+fn find_next_break_tag(remainder: &str) -> Option<(usize, usize)> {
+    let br = remainder.find("<w:br");
+    let rendered = remainder.find("<w:lastRenderedPageBreak");
+    let start = match (br, rendered) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
+    let tag_end = remainder[start..].find("/>")? + start + 2;
+    Some((start, tag_end))
+}
+
+/// True for explicit page breaks (`<w:br w:type="page"/>`) and Word's
+/// rendered page-break hints; plain `<w:br/>` is a soft line break.
+fn is_page_break_tag(tag: &str) -> bool {
+    if tag.starts_with("<w:lastRenderedPageBreak") {
+        return true;
+    }
+    tag.starts_with("<w:br") && (tag.contains("w:type=\"page\"") || tag.contains("w:type='page'"))
+}
+
+/// Replaces every page-break tag in `document.xml` with a standalone sentinel
+/// paragraph. The surrounding run/paragraph are closed and reopened so the
+/// XML stays valid. Returns the transformed XML and the number of breaks.
+fn inject_page_break_sentinels(xml: &str) -> (String, usize) {
+    let sentinel_para = format!(
+        "</w:r></w:p><w:p><w:r><w:t xml:space=\"preserve\">{PAGE_BREAK_SENTINEL}</w:t></w:r></w:p><w:p><w:r>"
+    );
+    let mut output = String::with_capacity(xml.len() + 64);
+    let mut remainder = xml;
+    let mut count = 0usize;
+
+    while let Some((start, end)) = find_next_break_tag(remainder) {
+        let tag = &remainder[start..end];
+        output.push_str(&remainder[..start]);
+        if is_page_break_tag(tag) {
+            output.push_str(&sentinel_para);
+            count += 1;
+        } else {
+            output.push_str(tag);
+        }
+        remainder = &remainder[end..];
+    }
+
+    output.push_str(remainder);
+    (output, count)
+}
+
+/// Splits body inner HTML on sentinel paragraphs (`<p>\u{E000}</p>`) emitted
+/// from docx page breaks. Any leftover inline sentinel char is stripped.
+fn split_body_on_page_breaks(inner: &str) -> Vec<String> {
+    let marker = format!("<p>{PAGE_BREAK_SENTINEL}</p>");
+    let chunks: Vec<String> = inner
+        .split(&marker)
+        .map(|chunk| chunk.replace(PAGE_BREAK_SENTINEL, ""))
+        .filter(|chunk| !chunk.trim().is_empty())
+        .collect();
+
+    if chunks.is_empty() {
+        vec![inner.replace(PAGE_BREAK_SENTINEL, "")]
+    } else {
+        chunks
+    }
+}
+
+/// Reads a `name="value"` attribute from an XML tag as u32.
+fn xml_attr_u32(tag: &str, name: &str) -> Option<u32> {
+    let needle = format!("{name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    tag[start..end].parse().ok()
+}
+
+/// Extracts the page size in CSS px (96dpi) from `<w:pgSz w:w=".." w:h=".."/>`
+/// tags. The last one wins: it belongs to the body-level `<w:sectPr>`.
+/// 1 twip = 1/1440 inch, so px = twips / 15.
+fn parse_pg_sz_px(xml: &str) -> Option<(u32, u32)> {
+    let mut result = None;
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<w:pgSz") {
+        let after = &rest[pos..];
+        let Some(gt) = after.find('>') else { break };
+        let tag = &after[..gt];
+        if let (Some(w), Some(h)) = (xml_attr_u32(tag, "w:w"), xml_attr_u32(tag, "w:h")) {
+            result = Some((w / 15, h / 15));
+        }
+        rest = &after[gt..];
+    }
+    result
+}
+
+/// Page size (width, height) in CSS px of a docx, from its document.xml.
+fn docx_page_size_px(path: &Path) -> Result<Option<(u32, u32)>> {
+    let file = fs::File::open(path)?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|err| AppError::InvalidOperation(format!("Could not read DOCX archive: {err}")))?;
+    let mut xml = String::new();
+    archive
+        .by_name("word/document.xml")
+        .map_err(|err| AppError::InvalidOperation(format!("Could not read word/document.xml: {err}")))?
+        .read_to_string(&mut xml)
+        .map_err(|_| AppError::OperationFailed)?;
+    Ok(parse_pg_sz_px(&xml))
+}
+
+fn wrap_body_contents(html: &str, page_size: Option<(u32, u32)>) -> Option<String> {
     let (_, body_end) = find_open_tag_bounds(html, "body")?;
     let body_close = find_closing_tag_start(html, "body")?;
 
@@ -1374,17 +1489,27 @@ fn wrap_body_contents(html: &str) -> Option<String> {
         return None;
     }
 
-    let mut wrapped = String::with_capacity(html.len() + 72);
+    let page_attrs = match page_size {
+        Some((w, h)) => format!(" data-page-w=\"{w}\" data-page-h=\"{h}\""),
+        None => String::new(),
+    };
+    let mut wrapped = String::with_capacity(html.len() + 128);
     wrapped.push_str(&html[..body_end]);
-    wrapped.push_str("<div class=\"pandoc-preview-shell\"><article class=\"pandoc-preview\">");
-    wrapped.push_str(&html[body_end..body_close]);
-    wrapped.push_str("</article></div>");
+    wrapped.push_str("<div class=\"pandoc-preview-shell\"");
+    wrapped.push_str(&page_attrs);
+    wrapped.push_str(">");
+    for chunk in split_body_on_page_breaks(&html[body_end..body_close]) {
+        wrapped.push_str("<article class=\"pandoc-preview\">");
+        wrapped.push_str(&chunk);
+        wrapped.push_str("</article>");
+    }
+    wrapped.push_str("</div>");
     wrapped.push_str(&html[body_close..]);
 
     Some(wrapped)
 }
 
-fn decorate_pandoc_html(html: String, title: &str) -> String {
+fn decorate_pandoc_html(html: String, title: &str, page_size: Option<(u32, u32)>) -> String {
     let injection = format!(
         r#"{}<style>
 html {{
@@ -1410,6 +1535,10 @@ html body {{
 .pandoc-preview-shell {{
   margin: 0;
   padding: 0.5rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
 }}
 .pandoc-preview {{
   width: 800px;
@@ -1554,6 +1683,7 @@ html body {{
 @media (max-width: 840px) {{
 .pandoc-preview-shell {{
   padding: 0.5rem 0.5rem 1.5rem;
+  gap: 1rem;
 }}
 .pandoc-preview {{
   width: 100%;
@@ -1585,11 +1715,11 @@ html body {{
         format!("{injection}{html}")
     };
 
-    wrap_body_contents(&decorated).unwrap_or(decorated)
+    wrap_body_contents(&decorated, page_size).unwrap_or(decorated)
 }
 
-fn decorate_pandoc_preview_html(html: String, title: &str) -> String {
-    decorate_pandoc_html(html, title)
+fn decorate_pandoc_preview_html(html: String, title: &str, page_size: Option<(u32, u32)>) -> String {
+    decorate_pandoc_html(html, title, page_size)
 }
 
 fn pandoc_binary_candidates() -> Vec<PathBuf> {
@@ -1614,6 +1744,82 @@ fn resolve_pandoc_binary() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// Removes the temporary docx copy when dropped.
+struct TempDocxGuard(PathBuf);
+
+impl Drop for TempDocxGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// When the docx contains page breaks, writes a temporary copy of it with a
+/// sentinel paragraph injected at each break and returns its path. The
+/// original file is never modified. Returns `None` when there are no breaks.
+fn docx_with_page_break_sentinels(path: &Path) -> Result<Option<(PathBuf, TempDocxGuard)>> {
+    use std::io::Write as _;
+
+    let file = fs::File::open(path)?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|err| AppError::InvalidOperation(format!("Could not read DOCX archive: {err}")))?;
+
+    let mut document_xml = String::new();
+    {
+        let mut entry = archive.by_name("word/document.xml").map_err(|err| {
+            AppError::InvalidOperation(format!("Could not read word/document.xml: {err}"))
+        })?;
+        entry
+            .read_to_string(&mut document_xml)
+            .map_err(|_| AppError::OperationFailed)?;
+    }
+
+    let (transformed, break_count) = inject_page_break_sentinels(&document_xml);
+    if break_count == 0 {
+        return Ok(None);
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp_path = env::temp_dir().join(format!(
+        "tomosona-pagebreak-{}-{nonce}.docx",
+        std::process::id()
+    ));
+    let temp_file = fs::File::create(&temp_path)?;
+    let mut writer = ZipWriter::new(temp_file);
+
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|err| {
+            AppError::InvalidOperation(format!("Could not read DOCX entry: {err}"))
+        })?;
+        let options = SimpleFileOptions::default().compression_method(entry.compression());
+        let name = entry.name().to_string();
+        if entry.is_dir() {
+            writer
+                .add_directory(&name, options)
+                .map_err(|_| AppError::OperationFailed)?;
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|_| AppError::OperationFailed)?;
+        if name == "word/document.xml" {
+            bytes = transformed.clone().into_bytes();
+        }
+        writer
+            .start_file(&name, options)
+            .map_err(|_| AppError::OperationFailed)?;
+        writer
+            .write_all(&bytes)
+            .map_err(|_| AppError::OperationFailed)?;
+    }
+    writer.finish().map_err(|_| AppError::OperationFailed)?;
+
+    Ok(Some((temp_path.clone(), TempDocxGuard(temp_path))))
+}
+
 fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
     let root = active_workspace_root()?;
     let pb = normalize_existing_path(&path)?;
@@ -1621,6 +1827,17 @@ fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
     let input_format = pandoc_input_format_for_path(&pb).ok_or_else(|| {
         AppError::InvalidOperation("Preview unavailable for this file format.".to_string())
     })?;
+
+    let mut pandoc_input = pb.clone();
+    let mut _page_break_guard = None;
+    let mut page_size = None;
+    if input_format == "docx" {
+        if let Some((temp_path, guard)) = docx_with_page_break_sentinels(&pb)? {
+            pandoc_input = temp_path;
+            _page_break_guard = Some(guard);
+        }
+        page_size = docx_page_size_px(&pb).ok().flatten();
+    }
 
     let pandoc_binary = resolve_pandoc_binary().unwrap_or_else(|| PathBuf::from("pandoc"));
     let output = Command::new(pandoc_binary)
@@ -1632,7 +1849,7 @@ fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
         .arg("--self-contained")
         .arg("--wrap")
         .arg("none")
-        .arg(&pb)
+        .arg(&pandoc_input)
         .output()
         .map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
@@ -1656,7 +1873,7 @@ fn render_pandoc_preview_html_sync(path: String) -> Result<String> {
 
     let html = String::from_utf8(output.stdout).map_err(|_| AppError::OperationFailed)?;
     let html = unwrap_pandoc_list_blockquotes(html);
-    let decorated = decorate_pandoc_preview_html(html, "Preview");
+    let decorated = decorate_pandoc_preview_html(html, "Preview", page_size);
     Ok(decorated)
 }
 
@@ -2080,21 +2297,25 @@ pub fn reveal_in_file_manager(path: String) -> Result<()> {
 mod tests {
     use std::{
         fs,
+        io::{Read, Write},
         path::{Path, PathBuf},
         time::{SystemTime, UNIX_EPOCH},
     };
 
     use crate::editor_sync::recent_internal_write_for;
     use calamine::Data;
+    use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
     use super::{
         copy_entry, create_entry, create_extracted_note, create_inline_note, decorate_pandoc_html,
-        decorate_spreadsheet_preview_html, duplicate_entry, is_text_file, list_children,
+        decorate_spreadsheet_preview_html, docx_page_size_px, docx_with_page_break_sentinels,
+        duplicate_entry, inject_page_break_sentinels, is_text_file, list_children,
         list_markdown_files, move_entry, open_external_url, open_path_external,
-        pandoc_input_format_for_path, preview_srcdoc_csp_meta, read_pdf_data_url, read_text_file,
-        rename_entry, render_spreadsheet_sheet_html, reveal_in_file_manager, sanitize_external_url,
+        pandoc_input_format_for_path, parse_pg_sz_px, preview_srcdoc_csp_meta, read_pdf_data_url,
+        read_text_file, render_pandoc_preview_html_sync, rename_entry, render_spreadsheet_sheet_html,
+        reveal_in_file_manager, resolve_pandoc_binary, sanitize_external_url,
         spreadsheet_column_label, trash_entry, unwrap_pandoc_list_blockquotes, ConflictStrategy,
-        EntryKind,
+        EntryKind, PAGE_BREAK_SENTINEL,
     };
 
     fn make_temp_dir() -> PathBuf {
@@ -2216,7 +2437,7 @@ mod tests {
     fn decorate_pandoc_html_injects_preview_csp_meta() {
         let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><main>Preview</main></body></html>".to_string();
 
-        let decorated = decorate_pandoc_html(html, "Preview");
+        let decorated = decorate_pandoc_html(html, "Preview", None);
 
         assert!(decorated.contains("http-equiv=\"Content-Security-Policy\""));
         assert!(decorated.contains("style-src 'unsafe-inline'"));
@@ -2229,7 +2450,7 @@ mod tests {
     fn decorate_pandoc_html_handles_body_attributes() {
         let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body class=\"doc\" data-kind=\"pandoc\"><main>Preview</main></body></html>".to_string();
 
-        let decorated = decorate_pandoc_html(html, "Preview");
+        let decorated = decorate_pandoc_html(html, "Preview", None);
 
         assert!(decorated.contains("<body class=\"doc\" data-kind=\"pandoc\"><div class=\"pandoc-preview-shell\"><article class=\"pandoc-preview\">"));
         assert!(decorated.contains("<main>Preview</main>"));
@@ -2240,7 +2461,7 @@ mod tests {
     fn decorate_pandoc_html_renders_white_page_without_preserved_whitespace() {
         let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><p>Hello</p></body></html>".to_string();
 
-        let decorated = decorate_pandoc_html(html, "Preview");
+        let decorated = decorate_pandoc_html(html, "Preview", None);
 
         // The preview reads as a white sheet of paper on a muted backdrop.
         assert!(decorated.contains("background: #ffffff;"));
@@ -2256,6 +2477,150 @@ mod tests {
         assert!(!decorated.contains("white-space: pre-wrap"));
         assert!(!decorated.contains("white-space: break-spaces"));
         assert!(decorated.contains("overflow-wrap: break-word;"));
+    }
+
+    #[test]
+    fn inject_page_break_sentinels_marks_page_breaks_only() {
+        let xml = "<w:p><w:r><w:t>a</w:t><w:br w:type=\"page\"/><w:br/><w:lastRenderedPageBreak/><w:t>b</w:t></w:r></w:p>";
+
+        let (output, count) = inject_page_break_sentinels(xml);
+
+        assert_eq!(count, 2);
+        assert_eq!(output.matches(PAGE_BREAK_SENTINEL).count(), 2);
+        // Soft line breaks are preserved untouched.
+        assert!(output.contains("<w:br/>"));
+    }
+
+    #[test]
+    fn decorate_pandoc_html_splits_body_into_pages_on_sentinels() {
+        let html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><p>one</p><p>\u{E000}</p><p>two</p><p>\u{E000}</p></body></html>".to_string();
+
+        let decorated = decorate_pandoc_html(html, "Preview", None);
+
+        assert_eq!(decorated.matches("<article class=\"pandoc-preview\">").count(), 2);
+        assert_eq!(decorated.matches("<div class=\"pandoc-preview-shell\">").count(), 1);
+        assert!(decorated.contains("<p>one</p>"));
+        assert!(decorated.contains("<p>two</p>"));
+        assert!(!decorated.contains(PAGE_BREAK_SENTINEL));
+    }
+
+    #[test]
+    fn docx_with_page_break_sentinels_writes_temp_copy_without_touching_original() {
+        let dir = make_temp_dir();
+        let docx = dir.join("sample.docx");
+        let document_xml = b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p></w:body></w:document>";
+        {
+            let file = fs::File::create(&docx).expect("create docx");
+            let mut zip = ZipWriter::new(file);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).expect("start entry");
+            zip.write_all(document_xml).expect("write entry");
+            zip.finish().expect("finish zip");
+        }
+
+        let (temp_path, guard) = docx_with_page_break_sentinels(&docx)
+            .expect("sentinel pass")
+            .expect("docx has a page break");
+
+        assert!(temp_path.exists());
+        assert_ne!(temp_path, docx);
+        let temp_file = fs::File::open(&temp_path).expect("open temp docx");
+        let mut archive = ZipArchive::new(temp_file).expect("open temp zip");
+        let mut xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .expect("read document.xml")
+            .read_to_string(&mut xml)
+            .expect("decode xml");
+        assert!(xml.contains(PAGE_BREAK_SENTINEL));
+        assert!(!xml.contains("w:type=\"page\""));
+
+        drop(guard);
+        assert!(!temp_path.exists());
+
+        // The original file still contains the untouched page break.
+        let original = fs::File::open(&docx).expect("open original docx");
+        let mut archive = ZipArchive::new(original).expect("open original zip");
+        let mut xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .expect("read original document.xml")
+            .read_to_string(&mut xml)
+            .expect("decode original xml");
+        assert!(xml.contains("w:type=\"page\""));
+        assert!(!xml.contains(PAGE_BREAK_SENTINEL));
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn docx_with_page_break_sentinels_returns_none_without_breaks() {
+        let dir = make_temp_dir();
+        let docx = dir.join("plain.docx");
+        let document_xml = b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:br/></w:r></w:p></w:body></w:document>";
+        {
+            let file = fs::File::create(&docx).expect("create docx");
+            let mut zip = ZipWriter::new(file);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).expect("start entry");
+            zip.write_all(document_xml).expect("write entry");
+            zip.finish().expect("finish zip");
+        }
+
+        assert!(docx_with_page_break_sentinels(&docx).expect("sentinel pass").is_none());
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn parse_pg_sz_px_reads_last_page_size_in_px() {
+        // Section-level pgSz first, body-level last (wins). 12240x15840 twips
+        // = US Letter = 816x1056 px at 96dpi.
+        let xml = "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>\
+                   <w:sectPr><w:pgSz w:h=\"15840\" w:w=\"12240\"/></w:sectPr>";
+        assert_eq!(parse_pg_sz_px(xml), Some((816, 1056)));
+        assert_eq!(parse_pg_sz_px("<w:body/>"), None);
+    }
+
+    #[test]
+    fn mermaid_docx_fixture_exposes_letter_page_size() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docx/mermaid.docx");
+        if !fixture.exists() {
+            return;
+        }
+
+        assert_eq!(
+            docx_page_size_px(&fixture).expect("page size"),
+            Some((816, 1056))
+        );
+    }
+
+    #[test]
+    fn mermaid_docx_fixture_renders_with_page_metrics_and_no_explicit_breaks() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docx/mermaid.docx");
+        if !fixture.exists() || resolve_pandoc_binary().is_none() {
+            return;
+        }
+
+        let workspace = fixture
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .expect("src-tauri dir")
+            .to_path_buf();
+        let _guard = activate_workspace(&workspace);
+
+        let html = render_pandoc_preview_html_sync(fixture.to_string_lossy().to_string())
+            .expect("render fixture");
+
+        // The fixture has no explicit page breaks: one sheet, but the page
+        // metrics are embedded so the frontend can paginate by page height.
+        assert!(html.contains("data-page-w=\"816\""));
+        assert!(html.contains("data-page-h=\"1056\""));
+        assert_eq!(html.matches("<article class=\"pandoc-preview\">").count(), 1);
+        assert!(!html.contains(PAGE_BREAK_SENTINEL));
     }
 
     #[test]

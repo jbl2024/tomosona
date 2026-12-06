@@ -7,6 +7,7 @@ import {
   renderPandocPreviewHtml,
   renderSpreadsheetPreviewHtml
 } from '../../../shared/api/workspaceApi'
+import { buildPaginationScript } from '../../lib/pandocPreviewPagination'
 import UiButton from '../../../shared/components/ui/UiButton.vue'
 
 const props = defineProps<{
@@ -139,6 +140,10 @@ html body {
 .pandoc-preview-shell {
   margin: 0;
   padding: 0.5rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
 }
 .pandoc-preview {
   width: 800px;
@@ -332,6 +337,7 @@ html body {
 @media (max-width: 840px) {
   .pandoc-preview-shell {
     padding: 0.5rem 0.5rem 1.5rem;
+    gap: 1rem;
   }
 
   .pandoc-preview {
@@ -365,15 +371,16 @@ ${scriptCloseTag}
 function decoratePandocPreviewHtml(html: string, theme: PreviewThemeSnapshot): string {
   const style = buildPreviewThemeStyle(theme)
   const guard = buildPreviewKeyboardGuardScript()
+  const pagination = buildPaginationScript()
   if (html.includes(headCloseTag)) {
     const withStyle = html.replace(headCloseTag, `${style}\n${headCloseTag}`)
     if (withStyle.includes(bodyCloseTag)) {
-      return withStyle.replace(bodyCloseTag, `${guard}\n${bodyCloseTag}`)
+      return withStyle.replace(bodyCloseTag, `${guard}\n${pagination}\n${bodyCloseTag}`)
     }
-    return `${withStyle}\n${guard}`
+    return `${withStyle}\n${guard}\n${pagination}`
   }
 
-  return `${style}\n${html}\n${guard}`
+  return `${style}\n${html}\n${guard}\n${pagination}`
 }
 
 function syncPandocPreviewTheme() {
