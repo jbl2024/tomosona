@@ -72,6 +72,14 @@ const { stub } = vi.hoisted(() => ({
             h('button', { 'data-action': 'close-shortcuts', onClick: () => emit('close-shortcuts') }, 'Close'),
           ]),
         ] : []),
+        ...(name === 'AppShellOverlays' ? [
+          h('button', {
+            'data-action': 'palette-shortcuts',
+            onClick: () => emit('quick-open-select-palette-result', {
+              kind: 'command', actionId: 'show-shortcuts', label: 'Shortcuts', matchKind: 'exact',
+            }),
+          }, 'Run shortcuts command'),
+        ] : []),
         slots.default?.(),
         slots.center?.(),
       ])
@@ -246,6 +254,16 @@ describe('App shell integration', () => {
     click(el, 'shortcuts')
     await nextTick()
     expect(el.querySelector<HTMLInputElement>('[data-input="shortcuts-filter"]')?.value).toBe('')
+  })
+
+  it('routes a palette command through the action runner to the shortcuts modal', async () => {
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    click(el, 'palette-shortcuts')
+    await vi.waitFor(() => expect(el.querySelector('[data-modal="shortcuts"]')).not.toBeNull())
+    click(el, 'close-shortcuts')
+    await nextTick()
+    expect(el.querySelector('[data-modal="shortcuts"]')).toBeNull()
   })
 
   it('clears workspace state and persistence when opening the selected folder fails', async () => {

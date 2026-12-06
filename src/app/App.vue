@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import EditorPaneGrid, { type EditorPaneGridExposed } from './components/panes/EditorPaneGrid.vue'
 import AppShellChromeSurface, { type AppShellChromeSurfaceExposed } from './components/app/AppShellChromeSurface.vue'
 import AppShellWorkspaceSurface, { type AppShellWorkspaceSurfaceExposed } from './components/app/AppShellWorkspaceSurface.vue'
@@ -7,7 +7,8 @@ import WorkspaceStatusBar from './components/app/WorkspaceStatusBar.vue'
 import AppShellOverlays from './components/app/AppShellOverlays.vue'
 import PagePasswordDialog from '../shared/components/ui/PagePasswordDialog.vue'
 import { usePagePasswordPrompt } from '../shared/composables/usePagePasswordPrompt'
-import { pageProtectionStatus } from '../shared/api/pageProtectionApi'
+import { useActivePageProtection } from './composables/useActivePageProtection'
+import { useAppShellResultActions } from './composables/useAppShellResultActions'
 import { usePageProtectionActions } from './composables/usePageProtectionActions'
 // Loaded on first terminal open: keeps the xterm emulator out of the startup bundle.
 type IntegratedTerminalPanelExposed = { focus: () => void }
@@ -76,7 +77,6 @@ import {
   extractHeadingsFromMarkdown,
   hasForbiddenEntryNameChars,
   isReservedEntryName,
-  noteLinkToken,
   noteTitleFromPath,
   parentPrefixForModal,
   resolveExistingWikilinkPath,
@@ -145,7 +145,7 @@ import { useAppShellRootWorkflow } from './composables/useAppShellRootWorkflow'
 import { useAppShellViewModels } from './composables/useAppShellViewModels'
 import { useAppShellConstitutedContextActions } from './composables/useAppShellConstitutedContextActions'
 import { useAppShellPaneRuntime } from './composables/useAppShellPaneRuntime'
-import { useAppQuickOpen, type PaletteOpenTarget, type PaletteResult, type PaletteTabActionId, type QuickOpenTabMenu } from './composables/useAppQuickOpen'
+import { useAppQuickOpen } from './composables/useAppQuickOpen'
 import { useAppTheme } from './composables/useAppTheme'
 import { useAppSpellcheckPreference } from './composables/useAppSpellcheckPreference'
 import { useAppEditorPreferences } from './composables/useAppEditorPreferences'
@@ -1081,85 +1081,27 @@ const {
   onExplorerOpen
 } = shellOpenFlow
 
-/**
- * Dispatches a unified palette result to its execution path: notes honor the
- * keyboard open target (active pane tab, new tab, adjacent pane), daily rows
- * reuse the quick-open flow, commands run through the action runner, passages
- * reveal the matched snippet, and the create action seeds a new note titled
- * with the query.
- */
-function onQuickOpenSelectPaletteResult(result: PaletteResult, target: PaletteOpenTarget = 'active') {
-  if (result.kind === 'note') {
-    void openNoteAtTarget(result.path, target)
-    return
-  }
-  if (result.kind === 'daily') {
-    void openQuickResult({ kind: 'daily', date: result.date, path: result.path, label: result.date, exists: result.exists })
-    return
-  }
-  if (result.kind === 'command') {
-    runQuickOpenAction(result.actionId)
-    return
-  }
-  if (result.kind === 'passage') {
-    const match = result.matches[0]
-    if (!match) return
-    closeQuickOpen()
-    void onSearchResultOpen({ path: result.path, snippet: match.snippet })
-    return
-  }
-  if (result.kind === 'help') {
-    const topicFilter = result.id === 'help-shortcuts'
-      ? ''
-      : ({
-          'help-links': 'link',
-          'help-backlinks': 'backlink',
-          'help-daily-notes': 'daily',
-          'help-search': 'search',
-          'help-panes': 'pane'
-        } as const)[result.id] ?? ''
-    shortcutsFilterQuery.value = topicFilter
-    void openShortcutsModal()
-    return
-  }
-  if (result.kind === 'create') {
-    void createNoteFromPaletteTitle(result.title)
-  }
-}
-
-/** Copies the wikilink token for a note, resolved from the workspace root. */
-function copyNoteLinkToken(path: string) {
-  void writeClipboardText(noteLinkToken(filesystem.workingFolderPath.value, path))
-}
-
-/**
- * Runs a secondary action from a note result's Tab menu. Copy-link and the
- * favorite toggle keep the palette open for successive operations; opening
- * and reveal actions close it exactly like the primary Enter path.
- */
-function onQuickOpenRunTabMenuAction(menu: QuickOpenTabMenu, action: PaletteTabActionId) {
-  if (action === 'copy-link') {
-    copyNoteLinkToken(menu.path)
-    closeQuickOpenTabMenu()
-    return
-  }
-  if (action === 'toggle-favorite') {
-    if (favorites.isFavorite(menu.path)) void favorites.removeFavorite(menu.path)
-    else void favorites.addFavorite(menu.path)
-    closeQuickOpenTabMenu()
-    return
-  }
-  if (action === 'open-new-tab') {
-    void openNoteAtTarget(menu.path, 'new-tab')
-    return
-  }
-  if (action === 'open-adjacent') {
-    void openNoteAtTarget(menu.path, 'adjacent')
-    return
-  }
-  void revealInFileManager(menu.path)
-  closeQuickOpen()
-}
+const {
+  onQuickOpenSelectPaletteResult,
+  onQuickOpenRunTabMenuAction,
+  copyNoteLinkToken,
+  onBreadcrumbAction
+} = useAppShellResultActions({
+  workingFolderPath: filesystem.workingFolderPath,
+  shortcutsFilterQuery,
+  openNoteAtTarget,
+  openQuickResult,
+  runQuickOpenAction: (id) => runQuickOpenAction(id),
+  onSearchResultOpen,
+  openShortcutsModal,
+  createNoteFromPaletteTitle,
+  closeQuickOpen,
+  closeQuickOpenTabMenu,
+  favorites,
+  writeClipboardText,
+  revealInFileManager,
+  showExplorerForActiveFile
+})
 
 const paneRuntime = useAppShellPaneRuntime({
   activeFilePath,
@@ -1216,45 +1158,7 @@ const {
   saveActiveTab,
 } = paneRuntime
 
-/**
- * Routes a breadcrumb segment action to the shell ports.
- *
- * Neither reveal path opens the document, so the active document never changes.
- * `reveal-in-explorer` expands the tree to the segment; `reveal-in-file-manager`
- * hands the path to the OS, matching the explorer's own context menu entry.
- */
-function onBreadcrumbAction(payload: { kind: 'folder' | 'document'; path: string; action: 'reveal-in-explorer' | 'reveal-in-file-manager' | 'copy-link' }) {
-  if (payload.action === 'copy-link') {
-    copyNoteLinkToken(payload.path)
-    return
-  }
-  if (payload.action === 'reveal-in-file-manager') {
-    void revealInFileManager(payload.path)
-    return
-  }
-  void showExplorerForActiveFile({ focusTree: true, path: payload.path })
-}
-
-const activeProtection = ref({ isProtected: false, isLocked: false })
-async function refreshActiveProtection(path: string) {
-  if (!path || !isMarkdownPath(path)) {
-    activeProtection.value = { isProtected: false, isLocked: false }
-    return
-  }
-  try {
-    const [status] = await pageProtectionStatus([path])
-    if (activeFilePath.value === path && status) activeProtection.value = status
-  } catch {
-    if (activeFilePath.value === path) activeProtection.value = { isProtected: false, isLocked: true }
-  }
-}
-watch(activeFilePath, (path) => {
-  activeProtection.value = { isProtected: false, isLocked: Boolean(path) }
-  void refreshActiveProtection(path)
-}, { immediate: true, flush: 'sync' })
-const onProtectionChanged = () => { void refreshActiveProtection(activeFilePath.value) }
-onMounted(() => window.addEventListener('page-protection-changed', onProtectionChanged))
-onBeforeUnmount(() => window.removeEventListener('page-protection-changed', onProtectionChanged))
+const { activeProtection, refreshActiveProtection } = useActivePageProtection(activeFilePath, isMarkdownPath)
 
 const { run: onPageProtectionAction, lockPath } = usePageProtectionActions({
   currentPath: () => activeFilePath.value,
