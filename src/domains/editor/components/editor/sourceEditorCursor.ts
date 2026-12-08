@@ -6,10 +6,10 @@ type CodeMirrorViewModule = typeof import('@codemirror/view')
  * Cursor shape options for the source editor. Mirrors the app-level editor
  * cursor preference; `'bar'` keeps CodeMirror's default thin caret.
  */
-export type SourceCursorStyle = 'block' | 'bar' | 'underline'
+export type SourceCursorStyle = 'block' | 'bar' | 'thick-bar' | 'underline'
 
-/** Solid tint: accent hue deepened by the theme text color so muted accents stay visible. */
-const CURSOR_TINT = 'color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%)'
+/** Uses an explicit theme cursor color, falling back to a deepened accent. */
+const CURSOR_TINT = 'var(--editor-cursor-color, color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%))'
 /**
  * Full blink cycle in ms; matches the rich text editor. The cursor holds
  * solid for the first ~40% then eases out and back in, and CodeMirror
@@ -41,13 +41,13 @@ export function resolveSourceCursorExtensions(
   style: SourceCursorStyle | undefined,
   blink: boolean | undefined
 ): Extension[] {
-  if (style !== 'block' && style !== 'underline') return []
+  if (style !== 'block' && style !== 'underline' && style !== 'thick-bar') return []
 
-  const shape: Record<string, string> = style === 'block'
+  const shape: Record<string, string> = style !== 'underline'
     ? {
       borderLeft: 'none',
       marginLeft: '0px',
-      width: '0.6em',
+      width: style === 'thick-bar' ? '4px' : '0.6em',
       background: CURSOR_TINT
     }
     : {

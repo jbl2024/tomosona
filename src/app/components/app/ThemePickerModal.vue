@@ -239,6 +239,15 @@ function itemSwatches(item: ThemePickerItem): string[] {
   --swatch-accent: #4ba3ff;
 }
 
+.theme-picker-swatch[data-theme-preview='newspaper'] {
+  --swatch-surface: #ffffff;
+  --swatch-accent: #111111;
+  background: #ffffff;
+  border-color: #111111;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .theme-picker-swatch[data-theme-preview='github-light'] {
   --swatch-surface: #f6f8fa;
   --swatch-accent: #0969da;

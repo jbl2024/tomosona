@@ -10,10 +10,26 @@ const editorStyles = readFileSync(
 const globalStyles = readFileSync(resolve(process.cwd(), 'src/assets/tailwind.css'), 'utf-8')
 
 describe('editor content styles contract', () => {
+  it('uses short centered document dividers across themes', () => {
+    expect(editorStyles).toContain(`.editor-holder .ProseMirror hr {
+  width: 20%;
+  max-width: 120px;
+  height: 1px;
+  border: 0;
+  background: var(--text-main);
+  margin: 2rem auto;
+}`)
+  })
+
   it('shows only the source while editing a quote and only the preview otherwise', () => {
     expect(globalStyles).toContain('.editor-holder .tomosona-quote-source {\n    display: block;')
     expect(globalStyles).toContain('.tomosona-quote.is-editing .tomosona-quote-preview {\n    display: none;')
     expect(globalStyles).toContain('.tomosona-quote:not(.is-editing) .tomosona-quote-source {\n    display: none;')
+  })
+
+  it('draws the thick bar at exactly 4 px using the theme cursor color', () => {
+    expect(editorStyles).toContain('.tomosona-fake-cursor--thick-bar::before {\n  width: 4px;')
+    expect(editorStyles).toContain('background: var(--editor-cursor-color, color-mix(')
   })
 
   it('paints a paragraph-sized cursor on compact empty lines', () => {

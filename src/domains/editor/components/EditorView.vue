@@ -104,7 +104,7 @@ const props = defineProps<{
   openLinkTarget: (target: string) => Promise<boolean>
   spellcheckEnabled?: boolean
   rulerVisible?: boolean
-  cursorStyle?: 'block' | 'bar' | 'underline'
+  cursorStyle?: 'block' | 'bar' | 'thick-bar' | 'underline'
   cursorBlink?: boolean
 }>()
 
@@ -201,8 +201,8 @@ const spellcheckEnabledRef = computed(() => Boolean(props.spellcheckEnabled))
 const cursorStyleRef = computed(() => props.cursorStyle)
 const cursorBlinkRef = computed(() => props.cursorBlink !== false)
 /** Null means the native caret is used; otherwise a fake cursor shape is drawn. */
-const cursorShapeRef = computed<'block' | 'underline' | null>(() =>
-  props.cursorStyle === 'block' || props.cursorStyle === 'underline' ? props.cursorStyle : null
+const cursorShapeRef = computed<'block' | 'thick-bar' | 'underline' | null>(() =>
+  props.cursorStyle === 'thick-bar' || props.cursorStyle === 'block' || props.cursorStyle === 'underline' ? props.cursorStyle : null
 )
 const assetBrowserItems = computed(() =>
   buildAssetBrowserItems({

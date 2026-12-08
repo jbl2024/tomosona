@@ -18,7 +18,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
  */
 
 /** Fake-cursor shapes; `'bar'` is not drawn here (native caret is used instead). */
-export type BlockCursorShape = 'block' | 'underline'
+export type BlockCursorShape = 'block' | 'thick-bar' | 'underline'
 
 export type BlockCursorExtensionOptions = {
   /** Returns the cursor shape to draw, or null to keep the native caret. */

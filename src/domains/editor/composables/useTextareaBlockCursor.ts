@@ -93,7 +93,7 @@ export function useTextareaBlockCursor(options: TextareaBlockCursorOptions) {
     cursorSpan = document.createElement('span')
     mirror.appendChild(cursorSpan)
     cursorSpan.className = CURSOR_CLASS
-    if (shape === 'underline') cursorSpan.classList.add(`${CURSOR_CLASS}--underline`)
+    cursorSpan.classList.add(`${CURSOR_CLASS}--${shape}`)
     if (blink) {
       blinkPhase = blinkPhase === 0 ? 1 : 0
       cursorSpan.classList.add(blinkPhase === 0 ? `${CURSOR_CLASS}--blink` : `${CURSOR_CLASS}--blink2`)

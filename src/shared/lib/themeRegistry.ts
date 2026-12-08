@@ -14,6 +14,7 @@ export type ThemeId =
   | 'midnight-rail'
   | 'xcode-light'
   | 'xcode-dark'
+  | 'newspaper'
   | 'github-light'
   | 'tokyo-night'
   | 'catppuccin-latte'
@@ -105,6 +106,12 @@ export const APP_THEMES: readonly AppThemeDefinition[] = [
     id: 'xcode-dark',
     label: 'Xcode Dark',
     colorScheme: 'dark',
+    group: 'community'
+  },
+  {
+    id: 'newspaper',
+    label: 'Newspaper',
+    colorScheme: 'light',
     group: 'community'
   },
   {

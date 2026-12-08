@@ -59,7 +59,7 @@ describe('SettingsModal', () => {
 
     const styleSelect = mounted.root.querySelector<HTMLSelectElement>('#editor-cursor-style')
     expect(styleSelect).not.toBeNull()
-    styleSelect!.value = 'underline'
+    styleSelect!.value = 'thick-bar'
     styleSelect!.dispatchEvent(new Event('change'))
     await nextTick()
 
@@ -69,7 +69,7 @@ describe('SettingsModal', () => {
     blinkToggle!.dispatchEvent(new Event('change'))
     await nextTick()
 
-    expect(mounted.updates).toContainEqual({ cursorStyle: 'underline' })
+    expect(mounted.updates).toContainEqual({ cursorStyle: 'thick-bar' })
     expect(mounted.updates).toContainEqual({ cursorBlink: false })
     mounted.app.unmount()
   })

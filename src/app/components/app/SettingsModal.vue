@@ -85,7 +85,7 @@ function onVisibilityChange(value: boolean) {
         <div class="settings-fields">
           <UiField for-id="editor-cursor-style" label="Cursor style" help="Bar keeps the native caret.">
             <UiSelect id="editor-cursor-style" :model-value="editorPreferences.cursorStyle" @update:model-value="emit('update-editor-preferences', { cursorStyle: $event as EditorPreferences['cursorStyle'] })">
-              <option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option>
+              <option value="block">Block</option><option value="bar">Bar</option><option value="thick-bar">Bar (4 px)</option><option value="underline">Underline</option>
             </UiSelect>
           </UiField>
           <label class="settings-toggle" for="editor-cursor-blink">

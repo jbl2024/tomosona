@@ -234,6 +234,15 @@
   padding: 0;
 }
 
+.editor-holder .ProseMirror hr {
+  width: 20%;
+  max-width: 120px;
+  height: 1px;
+  border: 0;
+  background: var(--text-main);
+  margin: 2rem auto;
+}
+
 .editor-holder .ProseMirror p + ul,
 .editor-holder .ProseMirror p + ol {
   margin-top: 0.25rem;
@@ -664,7 +673,11 @@
   top: -1em;
   width: 0.6em;
   height: 1.26em;
-  background: color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%);
+  background: var(--editor-cursor-color, color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%));
+}
+
+.tomosona-fake-cursor--thick-bar::before {
+  width: 4px;
 }
 
 .tomosona-fake-cursor--underline::before {

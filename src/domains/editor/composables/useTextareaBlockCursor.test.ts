@@ -5,7 +5,7 @@ import {
   useTextareaBlockCursor
 } from './useTextareaBlockCursor'
 
-function mountCursor(shape: () => 'block' | 'underline' | null, blink = () => false) {
+function mountCursor(shape: () => 'block' | 'thick-bar' | 'underline' | null, blink = () => false) {
   const textarea = document.createElement('textarea')
   document.body.appendChild(textarea)
   const textareaRef = ref<HTMLTextAreaElement | null>(textarea)
@@ -37,6 +37,15 @@ afterEach(() => {
 })
 
 describe('useTextareaBlockCursor', () => {
+  it('draws the 4 px bar in textarea writing surfaces', () => {
+    const { textarea, app } = mountCursor(() => 'thick-bar')
+    textarea.focus()
+    textarea.dispatchEvent(new Event('focus'))
+    expect(overlayFor(textarea)?.querySelector('.tomosona-fake-cursor--thick-bar')).toBeTruthy()
+    app.unmount()
+    textarea.remove()
+  })
+
   it('draws the block cursor overlay while focused with a collapsed caret', () => {
     const { textarea } = mountCursor(() => 'block')
     textarea.value = 'hello world'

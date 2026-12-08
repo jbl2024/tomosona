@@ -1,0 +1,237 @@
+/* Newspaper owns its monochrome shell and editorial typography. All changes
+ * are theme-scoped; Markdown content and editing interactions stay untouched. */
+html[data-theme='newspaper'] {
+  color-scheme: light;
+  --font-ui: 'Inter', sans-serif;
+  --font-editor: 'Source Serif 4', Georgia, serif;
+  --font-display: 'Newsreader', Georgia, serif;
+  --font-code: 'IBM Plex Mono', monospace;
+  --editor-font-size-base: 17px;
+  --editor-heading-1-size: 40px;
+  --editor-heading-2-size: 28px;
+  --editor-heading-3-size: 14px;
+  --editor-heading-4-size: 18px;
+  --color-surface-0: #f7f7f7;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #eeeeee;
+  --color-surface-3: #ffffff;
+  --color-surface-4: #f7f7f7;
+  --color-overlay-1: #f7f7f7;
+  --color-overlay-2: #ffffff;
+  --color-border-1: #e5e5e5;
+  --color-border-2: #d4d4d4;
+  --color-border-3: #737373;
+  --color-text-1: #171717;
+  --color-text-2: #525252;
+  --color-text-3: #737373;
+  --color-text-4: #737373;
+  --color-accent-1: #111111;
+  --color-accent-2: #333333;
+  --color-accent-soft: #eeeeee;
+  --color-accent-focus: #d4d4d4;
+  --color-accent-contrast: #ffffff;
+  --shadow-panel: none;
+  --shadow-overlay: none;
+  --shadow-dropdown: none;
+  --shell-command-shadow: none;
+  --sb-composer-shadow: none;
+  --sb-toast-shadow: none;
+  --radius-sm: 0px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --modal-radius: 2px;
+  --left-rail-bg: #333333;
+  --left-rail-text: #d4d4d4;
+  --left-rail-text-strong: #ffffff;
+  --left-rail-hover-bg: #525252;
+  --left-rail-active-bg: #111111;
+  --left-rail-active-text: #ffffff;
+  --left-sidebar-bg: #f7f7f7;
+  --explorer-row-hover-bg: #eeeeee;
+  --explorer-row-hover-text: #171717;
+  --explorer-row-focused-bg: #eeeeee;
+  --explorer-row-selected-bg: #111111;
+  --explorer-row-selected-text: #ffffff;
+  --explorer-row-active-bg: #111111;
+  --explorer-row-active-text: #ffffff;
+  --explorer-row-indicator: #111111;
+  --explorer-toolbar-hover-bg: #eeeeee;
+  --tab-strip-bg: #F5F5F5;
+  --tab-border: #D4D4D4;
+  --tab-text: #525252;
+  --tab-active-bg: #171717;
+  --tab-active-text: #FFFFFF;
+  --tab-hover-bg: #E5E5E5;
+  --tabbar-bg: #F5F5F5;
+  --tabbar-tab-active-bg: #171717;
+  --tabbar-tab-active-pane-bg: #F5F5F5;
+  --tabbar-tab-text-active: #FFFFFF;
+  --tabbar-tab-separator: transparent;
+  --tabbar-tab-active-indicator: #171717;
+  --properties-accent: #111111;
+  --properties-remove-hover-bg: #eeeeee;
+  --editor-body-text: #171717;
+  --editor-link: #171717;
+  --editor-heading-4: #171717;
+  --editor-heading-5: #525252;
+  --editor-heading-6: #737373;
+  --editor-code-bg: #f7f7f7;
+  --editor-code-text: #171717;
+  --editor-code-comment: #737373;
+  --editor-marker-muted: #737373;
+  --editor-marker-faint: #737373;
+  --editor-checkbox-accent: #111111;
+  --editor-quote-border: #111111;
+  --editor-textarea-caret: #B3262D;
+  --editor-cursor-color: #B3262D;
+  --editor-textarea-selection: #d4d4d4;
+  --editor-signal-link: #111111;
+  --editor-signal-link-soft: #eeeeee;
+  --sb-layout-bg: #ffffff;
+  --sb-center-bg: #ffffff;
+  --sb-user-bg: #f7f7f7;
+  --sb-assistant-bg: #ffffff;
+  --sb-code-bg: #eeeeee;
+  --sb-chip-bg: #f7f7f7;
+  --sb-chip-border: #d4d4d4;
+  --sb-spinner-track: #d4d4d4;
+  --sb-spinner-head: #111111;
+  --index-modal-bg: #ffffff;
+  --index-progress-fill: #111111;
+  --modal-chip-active-bg: #111111;
+  --modal-chip-active-border: #111111;
+  --modal-chip-active-text: #ffffff;
+  --explorer-icon-file: currentColor;
+  --explorer-icon-folder: currentColor;
+  --explorer-icon-markdown: currentColor;
+  --explorer-icon-document: currentColor;
+  --explorer-icon-pdf: currentColor;
+  --explorer-icon-image: currentColor;
+  --explorer-icon-spreadsheet: currentColor;
+  --explorer-icon-presentation: currentColor;
+  --explorer-icon-audio: currentColor;
+  --explorer-icon-video: currentColor;
+  --explorer-icon-archive: currentColor;
+  --explorer-icon-code: currentColor;
+  --explorer-icon-data: currentColor;
+  --editor-code-keyword: #171717;
+  --editor-code-string: #171717;
+  --editor-code-number: #171717;
+  --editor-code-function: #171717;
+  --editor-html-tag: #171717;
+  --editor-html-attr: #171717;
+  --editor-html-string: #171717;
+  --editor-source-text: #171717;
+  --editor-table-header-text: #171717;
+  --editor-block-control-text: #171717;
+  --editor-table-trigger-text: #171717;
+  --shortcuts-action: #171717;
+  --editor-progress-fill: #171717;
+  --editor-progress-fill-2: #171717;
+  --index-filter-active-text: #171717;
+  --index-filter-active-border: #171717;
+  --editor-table-border: #d4d4d4;
+  --editor-table-trigger-border: #d4d4d4;
+  --editor-block-control-border: #d4d4d4;
+  --editor-source-border: #d4d4d4;
+  --editor-progress-track: #d4d4d4;
+  --editor-table-trigger-focus: #d4d4d4;
+  --editor-table-cell-border: #e5e5e5;
+  --editor-table-selection: #e5e5e5;
+  --editor-table-hover: #eeeeee;
+  --editor-table-trigger-hover: #eeeeee;
+  --editor-table-plus-hover: #eeeeee;
+  --editor-block-control-hover: #eeeeee;
+  --editor-table-header-bg: #f7f7f7;
+  --index-filter-active-bg: #f7f7f7;
+  --editor-table-bg: #ffffff;
+  --editor-table-trigger-bg: #ffffff;
+  --editor-block-control-bg: #ffffff;
+}
+
+html[data-theme='newspaper'] .editor-content-shell {
+  max-width: 860px;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror {
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror :is(h1, h2) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-optical-sizing: auto;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror h1 {
+  line-height: 1.1;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror h2 {
+  line-height: 1.2;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror h3 {
+  font-family: var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror h4 {
+  line-height: 1.4;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror > p:not(.is-empty) {
+  margin-block: 0.45rem;
+}
+
+html[data-theme='newspaper'] .editor-holder .ProseMirror blockquote {
+  font-style: italic;
+}
+
+html[data-theme='newspaper'] .explorer-item {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Folder labels, context labels and row controls use their own tokens rather
+ * than inheriting the selected row color. Keep all of them readable on ink. */
+html[data-theme='newspaper'] .explorer-item--selected,
+html[data-theme='newspaper'] .explorer-item--active {
+  --explorer-row-text-strong: #ffffff;
+  --explorer-row-hover-text: #ffffff;
+  --explorer-row-hover-bg: #333333;
+  --text-dim: #ffffff;
+}
+
+/* The explorer's active state normally changes only text color. Pair it with
+ * its black surface here so an active, unselected file remains readable. */
+html[data-theme='newspaper'] .explorer-item--active,
+html[data-theme='newspaper'] .explorer-item--selected:hover {
+  background: #111111;
+  color: #ffffff;
+}
+
+html[data-theme='newspaper'] .editor-holder:not(.editor-cursor-fake) .ProseMirror {
+  caret-color: var(--editor-cursor-color);
+}
+
+html[data-theme='newspaper'] .cm-cursor {
+  border-left-color: var(--editor-cursor-color);
+}
+
+/* Keep the active pane strip light: only the selected document gets ink. */
+html[data-theme='newspaper'] .pane-tabs.is-active-pane {
+  box-shadow: none;
+}
+
+html[data-theme='newspaper'] .pane-tab-item:not(.active) {
+  background: var(--tab-strip-bg);
+}
+
+html[data-theme='newspaper'] .pane-tab-item:not(.active):hover {
+  background: var(--tab-hover-bg);
+}

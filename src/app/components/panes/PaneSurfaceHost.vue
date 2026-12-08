@@ -42,7 +42,7 @@ const props = defineProps<{
   openLinkTarget: (target: string) => Promise<boolean>
   spellcheckEnabled?: boolean
   rulerVisible?: boolean
-  cursorStyle?: 'block' | 'bar' | 'underline'
+  cursorStyle?: 'block' | 'bar' | 'thick-bar' | 'underline'
   cursorBlink?: boolean
   activeDocumentPath: string
   workspacePath: string

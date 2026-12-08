@@ -50,6 +50,14 @@ describe('BlockCursorExtension', () => {
     expect(editor.view.dom.querySelector('.tomosona-fake-cursor--block')).toBeTruthy()
   })
 
+  it('draws the 4 px bar without changing document content', () => {
+    const editor = createEditor({ getShape: () => 'thick-bar' })
+    const before = editor.getJSON()
+    focusEditor(editor)
+    expect(editor.view.dom.querySelector('.tomosona-fake-cursor--thick-bar')).toBeTruthy()
+    expect(editor.getJSON()).toEqual(before)
+  })
+
   it('inherits the active paragraph size before a heading and after typing inline code', () => {
     const editor = createEditor({ getShape: () => 'block' })
     editor.commands.setContent('<ul><li><p>a</p></li></ul><p></p><h2>Title</h2>')
