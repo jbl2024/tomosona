@@ -1,5 +1,10 @@
 # Changelog
 
+## [20261208.1] - 2026-12-08
+
+### Added
+- feat(theme): add Newspaper theme and refine editor presentation (a92c9366)
+
 ## [20261206.5] - 2026-12-06
 
 ### Fixed
