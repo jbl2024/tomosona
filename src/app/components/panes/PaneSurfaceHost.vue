@@ -81,6 +81,7 @@ type EditorSurfaceExposed = {
   isSourceSurface: () => boolean
   setMarkdownSourceSurfaceEnabled: (enabled: boolean) => Promise<void>
   revealSnippet: (snippet: string) => Promise<void>
+  focusProperty: (key: string) => void
   revealOutlineHeading: (index: number) => Promise<void>
   revealAnchor: (anchor: WikilinkAnchor) => Promise<boolean>
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => void
@@ -129,7 +130,17 @@ watch([activeNotePath, () => pageUnlock.state.value], () => {
 
 // A background editor can finish loading after the user has focused another pane.
 const paneOutline = shallowRef<Array<{ level: 1 | 2 | 3; text: string }>>([])
-watch(activeNotePath, () => { paneOutline.value = [] })
+const paneProperties = shallowRef<{ path: string; items: Array<{ key: string; value: string }>; parseErrorCount: number }>()
+watch(activeNotePath, () => {
+  paneOutline.value = []
+  paneProperties.value = undefined
+})
+watch([paneProperties, () => props.isActivePane, pageReady, activeNotePath], () => {
+  if (!props.isActivePane) return
+  const current = paneProperties.value
+  emit('properties', pageReady.value && current?.path === activeNotePath.value
+    ? current : { path: activeNotePath.value, items: [], parseErrorCount: 0 })
+})
 watch([paneOutline, () => props.isActivePane, pageReady], () => {
   if (props.isActivePane) emit('outline', pageReady.value ? paneOutline.value : [])
 })
@@ -201,6 +212,7 @@ defineExpose<EditorSurfaceExposed>({
   isSourceSurface: () => withEditor((editor) => editor.isSourceSurface(), false),
   setMarkdownSourceSurfaceEnabled: async (enabled: boolean) => await afterMount((editor) => editor.setMarkdownSourceSurfaceEnabled(enabled), Promise.resolve()),
   revealSnippet: async (snippet: string) => await afterMount((editor) => editor.revealSnippet(snippet), Promise.resolve()),
+  focusProperty: (key: string) => withEditor((editor) => editor.focusProperty(key), undefined),
   revealOutlineHeading: async (index: number) => await afterMount((editor) => editor.revealOutlineHeading(index), Promise.resolve()),
   revealAnchor: async (anchor: WikilinkAnchor) => await afterMount((editor) => editor.revealAnchor(anchor), Promise.resolve(false)),
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => withEditor((editor) => editor.navigateSignal(kind, direction), undefined),
@@ -246,7 +258,7 @@ defineExpose<EditorSurfaceExposed>({
     @status="emit('status', $event)"
     @path-renamed="emit('path-renamed', $event)"
     @outline="paneOutline = $event"
-    @properties="emit('properties', $event)"
+    @properties="$event.path === activeNotePath && (paneProperties = $event)"
     @signal-summary="emit('signal-summary', $event)"
     @external-reload="emit('external-reload', $event)"
     @breadcrumb-action="emit('breadcrumb-action', $event)"
@@ -278,6 +290,7 @@ defineExpose<EditorSurfaceExposed>({
     :mode="launchpad.mode"
     :workspace-label="launchpad.workspaceLabel"
     :recent-workspaces="launchpad.recentWorkspaces"
+    :favorites="launchpad.favorites"
     :recent-viewed-notes="launchpad.recentViewedNotes"
     :recent-updated-notes="launchpad.recentUpdatedNotes"
     :show-wizard-action="launchpad.showWizardAction"

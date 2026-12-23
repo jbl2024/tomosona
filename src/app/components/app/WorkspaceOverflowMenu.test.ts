@@ -15,7 +15,6 @@ function mountHarness(showDebugTools = false) {
         h(WorkspaceOverflowMenu, {
           open: open.value,
           hasWorkspace: true,
-          indexingState: 'indexed',
           zoomPercentLabel: '100%',
           activeThemeLabel: 'System (Tomosona Light)',
           showDebugTools,
@@ -25,7 +24,6 @@ function mountHarness(showDebugTools = false) {
           onOpenAbout: () => events.push('about'),
           onOpenSettings: () => events.push('settings'),
           onOpenDesignSystemDebug: () => events.push('design-system'),
-          onRebuildIndex: () => events.push('rebuild'),
           onCloseWorkspace: () => events.push('close-workspace'),
           onZoomIn: () => events.push('zoom-in'),
           onZoomOut: () => events.push('zoom-out'),
@@ -44,20 +42,30 @@ describe('WorkspaceOverflowMenu', () => {
     document.body.innerHTML = ''
   })
 
+  it('returns keyboard focus to View options on Escape', () => {
+    const mounted = mountHarness()
+    const first = mounted.root.querySelector<HTMLButtonElement>('.overflow-item')!
+    expect(document.activeElement).toBe(first)
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(mounted.events).toEqual(['toggle'])
+    expect(document.activeElement).toBe(mounted.root.querySelector('[aria-label="View options"]'))
+    mounted.app.unmount()
+  })
+
   it('emits menu actions and theme changes', async () => {
     const mounted = mountHarness()
     const buttons = mounted.root.querySelectorAll<HTMLButtonElement>('.overflow-item')
 
     Array.from(buttons).find((button) => button.textContent?.includes('Command palette'))?.click()
     Array.from(buttons).find((button) => button.textContent?.includes('About'))?.click()
-    Array.from(buttons).find((button) => button.textContent?.includes('Zoom in'))?.click()
-    Array.from(buttons).find((button) => button.textContent?.includes('Theme picker'))?.click()
+    mounted.root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')?.click()
+    Array.from(buttons).find((button) => button.textContent?.includes('Settings'))?.click()
+    Array.from(buttons).find((button) => button.textContent?.includes('Appearance'))?.click()
     await nextTick()
 
-    expect(mounted.events).toEqual(['palette', 'about', 'zoom-in', 'theme-picker'])
+    expect(mounted.events).toEqual(['palette', 'about', 'zoom-in', 'settings', 'theme-picker'])
     expect(Array.from(buttons).find((button) => button.textContent?.includes('Command palette'))?.querySelector('svg')).toBeNull()
     expect(Array.from(buttons).find((button) => button.textContent?.includes('Close workspace'))?.getAttribute('data-tone')).toBe('danger')
-    expect(Array.from(buttons).find((button) => button.textContent?.includes('Command palette'))?.querySelector('.ui-menu-item-icon-spacer')).toBeTruthy()
 
     mounted.app.unmount()
   })

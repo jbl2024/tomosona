@@ -21,6 +21,7 @@ type SearchResultGroup = { path: string; items: SearchHit[] }
 /** Props required to render the app shell sidebar and its two panel modes. */
 const props = defineProps<{
   sidebarVisible: boolean
+  noteOpenTarget?: (path: string) => 'existing' | 'new' | 'split'
   sidebarMode: 'explorer' | 'favorites' | 'search'
   workingFolderPath: string
   hasWorkspace: boolean
@@ -44,6 +45,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   setSidebarMode: [mode: 'explorer' | 'favorites' | 'search']
   explorerOpen: [path: string]
+  explorerSplit: [path: string]
   explorerPathRenamed: [payload: { from: string; to: string }]
   explorerPathsMoved: [moves: PathMove[]]
   explorerPathsDeleted: [paths: string[]]
@@ -84,7 +86,7 @@ defineExpose({
 </script>
 
 <template>
-  <aside class="activity-bar">
+  <aside v-if="hasWorkspace" class="activity-bar">
     <button
       class="activity-btn"
       :class="{ active: sidebarMode === 'explorer' && sidebarVisible }"
@@ -129,6 +131,8 @@ defineExpose({
     <div class="panel-body" :class="{ 'panel-body-explorer': sidebarMode === 'explorer' }">
       <div v-if="sidebarMode === 'explorer'" class="panel-fill">
         <ExplorerTree
+          :note-open-target="noteOpenTarget"
+          @split="emit('explorerSplit', $event)"
           v-if="hasWorkspace"
           ref="explorerTreeRef"
           :folder-path="workingFolderPath"

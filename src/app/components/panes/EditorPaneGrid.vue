@@ -30,6 +30,7 @@ export type EditorPaneGridExposed = {
   isActiveEditorSourceSurface: () => boolean
   setActiveMarkdownSourceMode: (enabled: boolean) => Promise<void>
   revealSnippet: (snippet: string) => Promise<boolean>
+  focusProperty: (key: string) => void
   revealOutlineHeading: (index: number) => Promise<void>
   revealAnchor: (anchor: WikilinkAnchor) => Promise<boolean>
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => void
@@ -65,6 +66,7 @@ type EditorViewExposed = {
   focusEditor: () => void
   openNoteHistory: () => Promise<void>
   revealSnippet: (snippet: string) => Promise<boolean>
+  focusProperty: (key: string) => void
   revealOutlineHeading: (index: number) => Promise<void>
   revealAnchor: (anchor: WikilinkAnchor) => Promise<boolean>
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => void
@@ -412,6 +414,7 @@ defineExpose<EditorPaneGridExposed>({
   isActiveEditorSourceSurface,
   setActiveMarkdownSourceMode,
   revealSnippet,
+  focusProperty: (key: string) => ensureCall((editor) => editor.focusProperty(key), undefined),
   revealOutlineHeading,
   revealAnchor,
   navigateSignal,
@@ -496,6 +499,7 @@ onBeforeUnmount(() => {
             mode: workspacePath ? 'workspace-launchpad' : 'no-workspace',
             workspaceLabel: launchpad.workspaceLabel,
             recentWorkspaces: launchpad.recentWorkspaces,
+            favorites: launchpad.favorites,
             recentViewedNotes: launchpad.recentViewedNotes,
             recentUpdatedNotes: launchpad.recentUpdatedNotes,
             showWizardAction: launchpad.showWizardAction

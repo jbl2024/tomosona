@@ -408,8 +408,23 @@ const {
   zoomOutFromPalette,
   resetZoomFromPalette,
 } = chromeRuntime
+const homeFavorites = computed(() => favorites.items.value
+  .filter((entry) => entry.exists && isMarkdownPath(entry.path))
+  .map(({ path }) => ({ path, relativePath: toRelativePath(path) })))
 const appVersion = packageJson.version
 let shellOpenFlow: ReturnType<typeof useAppShellOpenFlow> | null = null
+
+const folderSuggestions = computed(() => {
+  if (!newFileModalVisible.value) return []
+  const folders = new Set<string>()
+  for (const file of allWorkspaceFiles.value) {
+    const path = toRelativePath(file)
+    for (let slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
+      folders.add(path.slice(0, slash))
+    }
+  }
+  return [...folders].sort((a, b) => a.localeCompare(b))
+})
 
 const paneCount = computed(() => Object.keys(multiPane.layout.value.panesById).length)
 const panels = useAdaptivePanels({
@@ -712,7 +727,6 @@ const {
   closeIndexStatusModal: closeIndexStatusModalInternal,
   onIndexPrimaryAction: onIndexPrimaryActionInternal,
   enqueueMarkdownReindex,
-  rebuildIndex: rebuildIndexInternal,
   runWorkspaceMutation,
   dispose: disposeIndexingController
 } = indexing
@@ -1061,6 +1075,20 @@ const {
   cycleRecentTabWithAutosave,
   reopenLastClosedTab,
 } = navigation
+
+// Each note belongs to one tab. Never move an existing tab as a side effect of opening a note.
+function noteOpenTarget(path: string) {
+  if (multiPane.findPaneContainingDocument(path)) return 'existing'
+  return paneCount.value < 4 ? 'split' : 'new'
+}
+
+async function openExplorerSplit(path: string) {
+  if (!await navigation.ensureActiveTabSavedBeforeSwitch(path)) return
+  if (noteOpenTarget(path) !== 'split') return
+  const targetPaneId = multiPane.splitPane(multiPane.layout.value.activePaneId, 'row')
+  if (targetPaneId) await openTabWithAutosave(path, { targetPaneId })
+}
+
 shellOpenFlow = useAppShellOpenFlow({
   workspacePort: {
     workingFolderPath: filesystem.workingFolderPath,
@@ -1631,8 +1659,7 @@ const rootWorkflow = useAppShellRootWorkflow({
     refreshIndexModalData,
     openIndexStatusModal: openIndexStatusModalInternal,
     closeIndexStatusModal: closeIndexStatusModalInternal,
-    onIndexPrimaryAction: onIndexPrimaryActionInternal,
-    rebuildIndex: rebuildIndexInternal
+    onIndexPrimaryAction: onIndexPrimaryActionInternal
   },
   modal: {
     rememberFocusBeforeModalOpen,
@@ -1641,7 +1668,6 @@ const rootWorkflow = useAppShellRootWorkflow({
   },
   surface: {
     overflowMenuOpen,
-    closeOverflowMenu,
     onGlobalPointerDownInternal,
     openPathExternal,
     convertMarkdownToWord: async (path: string) => await convertMarkdownToDocx(path)
@@ -1680,7 +1706,6 @@ const {
   openIndexStatusModal,
   closeIndexStatusModal,
   onIndexPrimaryAction,
-  rebuildIndexFromOverflow,
   onExplorerError,
   onExplorerSelection,
   onExplorerPathsDeleted,
@@ -1834,15 +1859,14 @@ useAppShellKeyboard({
       :home-shortcut-label="homeShortcutLabel"
       :search-shortcut-label="isMacOs ? 'Cmd+P' : 'Ctrl+P'"
       :has-workspace="filesystem.hasWorkspace.value"
-      :sidebar-visible="panels.sidebarVisible.value"
-      :right-pane-visible="panels.rightPaneVisible.value"
+      :sidebar-visible="filesystem.hasWorkspace.value && panels.sidebarVisible.value"
+      :right-pane-visible="filesystem.hasWorkspace.value && panels.rightPaneVisible.value"
       :history-menu-open="historyMenuOpen"
       :history-menu-style="historyMenuStyle"
       :back-items="backHistoryItems"
       :forward-items="forwardHistoryItems"
       :pane-count="paneCount"
       :overflow-menu-open="overflowMenuOpen"
-      :indexing-state="filesystem.indexingState.value"
       :zoom-percent-label="zoomPercentLabel"
       :active-theme-label="themePreference === 'system' ? systemThemeLabel : activeTheme.label"
       :show-debug-tools="showDebugTools"
@@ -1868,7 +1892,7 @@ useAppShellKeyboard({
       @open-shortcuts="openShortcutsFromOverflow"
       @open-about="openAboutFromOverflow"
       @open-design-system-debug="openDesignSystemDebugFromOverflow"
-      @rebuild-index="void rebuildIndexFromOverflow()"
+      @open-settings="openSettings"
       @close-workspace="closeWorkspace"
       @zoom-in="zoomInFromOverflow"
       @zoom-out="zoomOutFromOverflow"
@@ -1878,8 +1902,10 @@ useAppShellKeyboard({
 
     <main class="workspace-stack">
     <AppShellWorkspaceSurface
+      :note-open-target="noteOpenTarget"
+      @explorer-split="openExplorerSplit"
       ref="explorerRef"
-      :sidebar-visible="panels.sidebarVisible.value"
+      :sidebar-visible="filesystem.hasWorkspace.value && panels.sidebarVisible.value"
       :sidebar-mode="workspace.sidebarMode.value"
       :working-folder-path="filesystem.workingFolderPath.value"
       :has-workspace="filesystem.hasWorkspace.value"
@@ -1888,7 +1914,7 @@ useAppShellKeyboard({
       :can-pin="panels.rightFits.value"
       @toggle-pin="panels.togglePin"
       @dismiss-panel="panels.dismiss"
-      :right-pane-visible="panels.rightPaneVisible.value"
+      :right-pane-visible="filesystem.hasWorkspace.value && panels.rightPaneVisible.value"
       :right-pane-width="rightPaneWidth"
       :active-file-path="activeFilePath"
       :active-note-title="activeNoteTitle"
@@ -1921,8 +1947,10 @@ useAppShellKeyboard({
       :backlinks-loading="backlinksLoading"
       :backlinks-error="backlinksError"
       :metadata-rows="metadataRows"
-      :properties-preview="activeProtection.isLocked ? [] : propertiesPreview"
-      :property-parse-error-count="activeProtection.isLocked ? 0 : propertyParseErrorCount"
+      :can-edit-properties="!!activeFilePath && !activeProtection.isLocked && !editorRef?.isActiveEditorSourceSurface()"
+      @edit-property="editorRef?.focusProperty($event)"
+      :properties-preview="!activeFilePath || activeProtection.isLocked ? [] : propertiesPreview"
+      :property-parse-error-count="!activeFilePath || activeProtection.isLocked ? 0 : propertyParseErrorCount"
       :can-undo="workspaceMutationEffects.canUndo.value"
       :known-file-paths="allWorkspaceFiles"
       @set-sidebar-mode="setSidebarMode"
@@ -1981,7 +2009,7 @@ useAppShellKeyboard({
           :loadPropertyTypeSchema="loadPropertyTypeSchema"
           :savePropertyTypeSchema="savePropertyTypeSchema"
           :openLinkTarget="openWikilinkTarget"
-          :launchpad="launchpadPaneViewModel"
+          :launchpad="{ ...launchpadPaneViewModel, favorites: homeFavorites }"
           @pane-focus="multiPane.setActivePane($event.paneId)"
           @pane-tab-click="void onPaneTabClick($event)"
           @pane-tab-close="onPaneTabClose($event)"
@@ -2034,7 +2062,9 @@ useAppShellKeyboard({
     </main>
 
     <WorkspaceStatusBar
-      :active-file-label="activeFilePath ? basenameLabel(activeFilePath) : 'No file'"
+      :has-workspace="filesystem.hasWorkspace.value"
+      :active-file-label="activeFilePath ? basenameLabel(activeFilePath) : ''"
+      @retry-save="void saveActiveTab()"
       :active-state-label="activeStatus.saving ? 'saving...' : virtualDocs[activeFilePath] ? 'unsaved' : activeStatus.dirty ? 'edit' : 'saved'"
       :index-state-label="indexStateLabel"
       :index-state-class="indexStateClass"
@@ -2102,6 +2132,7 @@ useAppShellKeyboard({
       :terminal-preferences="terminalPreferences"
       :editor-preferences="editorPreferences"
       :new-file-modal-visible="newFileModalVisible"
+      :folder-suggestions="folderSuggestions"
       :new-file-path-input="newFilePathInput"
       :new-file-modal-error="newFileModalError"
       :new-file-template-items="newFileTemplateItems"

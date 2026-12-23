@@ -39,6 +39,7 @@ const props = defineProps<{
   backlinksLoading: boolean
   backlinksError: string
   metadataRows: MetadataRow[]
+  canEditProperties?: boolean
   propertiesPreview: PropertyPreviewRow[]
   propertyParseErrorCount: number
   toRelativePath: (path: string) => string
@@ -47,6 +48,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'toggle-pin': []
   dismiss: []
+  'edit-property': [key: string]
   'toggle-favorite': []
   'open-note-history': []
   'active-note-toggle-source-mode': []
@@ -119,7 +121,13 @@ watch([tab, () => props.outline.findIndex((heading) => heading.current)], reveal
           <div v-for="row in props.metadataRows" :key="row.label" class="meta-row"><span class="meta-label">{{ row.label }}</span><span class="meta-value" :title="row.value">{{ row.value }}</span></div>
           <div v-if="props.propertyParseErrorCount" class="empty-state">{{ props.propertyParseErrorCount }} parse error{{ props.propertyParseErrorCount > 1 ? 's' : '' }}</div>
           <template v-else>
-            <div v-for="row in props.propertiesPreview" :key="row.key" class="meta-row"><span class="meta-label">{{ row.key }}</span><span class="meta-value" :title="row.value">{{ row.value }}</span></div>
+            <div v-for="row in props.propertiesPreview" :key="row.key" class="meta-row">
+              <span class="meta-label">{{ row.key }}</span>
+              <button v-if="canEditProperties && !pageLocked" type="button" class="meta-value"
+                :aria-label="`Edit ${row.key}`" :title="`Edit ${row.key} · ${row.value}`"
+                @click="emit('edit-property', row.key)">{{ row.value || 'Edit' }}</button>
+              <span v-else class="meta-value" :title="row.value">{{ row.value }}</span>
+            </div>
             <div v-if="!props.propertiesPreview.length" class="empty-state">No properties</div>
           </template>
         </div>
@@ -204,6 +212,8 @@ watch([tab, () => props.outline.findIndex((heading) => heading.current)], reveal
 .metadata-grid { display: flex; flex-direction: column; gap: 8px; padding: 3px 0; }
 .meta-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .meta-label { color: var(--right-pane-text-dim); font-size: 11px; overflow-wrap: anywhere; }
+button.meta-value { min-height: 24px; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.meta-value:hover { color: var(--properties-accent); }
 .meta-value { color: var(--right-pane-text); font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty-state { color: var(--right-pane-text-dim); font-size: 12px; line-height: 1.45; }
 </style>

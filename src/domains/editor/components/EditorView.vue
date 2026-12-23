@@ -1176,7 +1176,10 @@ function navigateSignal(kind: EditorSignalKind, direction: EditorSignalDirection
   rulerRef.value?.navigateSignal(kind, direction)
 }
 
+const propertiesPanelRef = ref<InstanceType<typeof EditorPropertiesPanel> | null>(null)
+
 defineExpose({
+  focusProperty: (key: string) => void propertiesPanelRef.value?.focusProperty(key),
   saveNow: async () => {
     if (isSourceSurface.value) {
       await sourceRuntime.saveCurrentFile(true)
@@ -1345,6 +1348,7 @@ defineExpose({
                   @focus-body-request="void layout.focusFirstEditableBlock()"
                 />
                 <EditorPropertiesPanel
+                  ref="propertiesPanelRef"
                   :expanded="propertiesExpanded(path)"
                   :has-properties="structuredPropertyKeys.length > 0 || activeParseErrors.length > 0"
                   :mode="propertyEditorMode"

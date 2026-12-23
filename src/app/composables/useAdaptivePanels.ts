@@ -84,7 +84,7 @@ export function useAdaptivePanels(options: PanelOptions) {
 
   function outside(event: Event) {
     if (!temporary.value || !(event.target instanceof Element)) return
-    const inside = temporary.value === 'left' ? '.activity-bar, .left-sidebar' : '.right-pane'
+    const inside = temporary.value === 'left' ? '.activity-bar, .left-sidebar, .explorer-context-menu, .search-autocomplete-menu' : '.right-pane'
     if (!event.target.closest(inside + ', [data-panel-toggle]')) dismiss()
   }
 

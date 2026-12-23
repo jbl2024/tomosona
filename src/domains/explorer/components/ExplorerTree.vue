@@ -31,6 +31,7 @@ import { normalizeDraggedPaths } from '../lib/explorerDndRules'
 import { isTextFile } from '../../../shared/api/workspaceApi'
 
 const props = defineProps<{
+  noteOpenTarget?: (path: string) => 'existing' | 'new' | 'split'
   folderPath: string
   activePath?: string
   contextPaths?: string[]
@@ -41,6 +42,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [path: string]
+  split: [path: string]
   select: [paths: string[]]
   error: [message: string]
   'path-renamed': [payload: { from: string; to: string }]
@@ -358,6 +360,13 @@ function currentContextTarget(): string | null {
 }
 
 function openContextMenuAt(x: number, y: number, targetPath: string | null) {
+  if (targetPath) {
+    treeState.focusedPath.value = targetPath
+    if (!selectionManager.isSelected(targetPath)) {
+      selectionManager.selectSingle(targetPath)
+      emit('select', selectionPaths.value)
+    }
+  }
   contextMenu.value = { x, y, targetPath }
 }
 
@@ -546,6 +555,19 @@ function onNodeContextMenu(payload: { event: MouseEvent; node: TreeNode }) {
   openContextMenu(payload.event, payload.node.path)
 }
 
+function onTreeKeydown(event: KeyboardEvent) {
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    const path = treeState.focusedPath.value
+    if (!path) return
+    const row = treeRef.value?.querySelector(`[data-explorer-path="${CSS.escape(path)}"]`)
+    const rect = row?.getBoundingClientRect()
+    if (rect) openContextMenuAt(rect.left + 12, rect.bottom, path)
+    return
+  }
+  keyboard.onTreeKeydown(event)
+}
+
 function onTreeContextMenu(event: MouseEvent) {
   openContextMenu(event, null)
 }
@@ -575,8 +597,17 @@ async function onContextAction(action: MenuAction) {
     return
   }
 
+  if (action === 'split' && targetPath) {
+    emit('split', targetPath)
+  }
+
   if (action === 'open') {
-    await operations.openSelected(selection)
+    if (targetNode?.is_dir) {
+      await treeState.toggleExpand(targetNode.path)
+      treeState.focusTree()
+    } else {
+      await operations.openSelected(targetPath ? [targetPath] : selection)
+    }
   }
 
   if (action === 'open-external' && targetPath) {
@@ -630,6 +661,7 @@ async function onContextAction(action: MenuAction) {
     await operations.runPaste(targetPath)
   }
 
+  if (action === 'copy' || action === 'cut') treeState.focusTree()
   closeContextMenu()
 }
 
@@ -796,7 +828,7 @@ onBeforeUnmount(() => {
         class="min-h-0 flex-1 overflow-auto bg-transparent p-0.5 outline-none focus-visible:ring-0"
         @pointerdown.capture="beginPointerSelection"
         @scroll="persistScroll"
-        @keydown="keyboard.onTreeKeydown"
+        @keydown="onTreeKeydown"
         @contextmenu.prevent="onTreeContextMenu"
         @click="clearSelectionIfBackground"
       >
@@ -850,6 +882,9 @@ onBeforeUnmount(() => {
         :can-delete="Boolean(contextMenu.targetPath)"
         :can-convert="Boolean(contextMenu.targetPath && treeState.nodeByPath.value[contextMenu.targetPath]?.is_markdown)"
         :can-preview="Boolean(contextMenu.targetPath && treeState.nodeByPath.value[contextMenu.targetPath]?.is_markdown)"
+        :open-target="contextMenu.targetPath && treeState.nodeByPath.value[contextMenu.targetPath]?.is_markdown
+          ? noteOpenTarget?.(contextMenu.targetPath) : undefined"
+        @dismiss="closeContextMenu(); treeState.focusTree()"
         @action="onContextAction"
       />
 

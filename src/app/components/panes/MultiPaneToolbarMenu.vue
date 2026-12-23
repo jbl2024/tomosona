@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
       </svg>
     </UiIconButton>
 
-    <UiMenu v-if="open" class-name="multi-pane-dropdown">
+    <UiMenu v-if="open" keyboard class-name="multi-pane-dropdown" @dismiss="close(); wrapRef?.querySelector('button')?.focus()">
       <UiMenuList>
       <button type="button" class="ui-menu-item multi-pane-item" :disabled="!canSplit" @click="run(() => emit('split-right'))">Split Right</button>
       <button type="button" class="ui-menu-item multi-pane-item" :disabled="!canSplit" @click="run(() => emit('split-down'))">Split Down</button>

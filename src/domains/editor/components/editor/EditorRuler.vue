@@ -406,6 +406,12 @@ defineExpose({ navigateSignal })
   background: color-mix(in srgb, var(--text-dim) 74%, transparent);
 }
 
+.editor-ruler-heading::before {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+
 .editor-ruler-heading--h1 { width: 9px; }
 .editor-ruler-heading--h2 { width: 7px; }
 .editor-ruler-heading--h3 { width: 5px; }

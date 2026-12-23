@@ -44,7 +44,6 @@ const props = defineProps<{
   forwardItems: HistoryMenuItem[]
   paneCount: number
   overflowMenuOpen: boolean
-  indexingState: 'idle' | 'indexing' | 'indexed' | 'out_of_sync'
   zoomPercentLabel: string
   activeThemeLabel: string
   showDebugTools?: boolean
@@ -74,7 +73,7 @@ const emit = defineEmits<{
   openShortcuts: []
   openAbout: []
   openDesignSystemDebug: []
-  rebuildIndex: []
+  openSettings: []
   closeWorkspace: []
   zoomIn: []
   zoomOut: []
@@ -117,7 +116,7 @@ defineExpose({
   <header class="topbar">
     <div class="topbar-content">
       <div class="topbar-side topbar-side-left">
-        <div class="toolbar-group toolbar-group-window" data-panel-toggle="left">
+        <div v-if="hasWorkspace" class="toolbar-group toolbar-group-window" data-panel-toggle="left">
           <UiIconButton
             class-name="toolbar-icon-btn"
             :active="sidebarVisible"
@@ -234,6 +233,7 @@ defineExpose({
       <div class="topbar-side topbar-side-right">
         <div class="toolbar-group">
           <MultiPaneToolbarMenu
+            v-if="hasWorkspace"
             :can-split="paneCount < 4"
             :pane-count="paneCount"
             @split-right="emit('splitRight')"
@@ -248,6 +248,7 @@ defineExpose({
           <button
             type="button"
             class="toolbar-icon-btn"
+            v-if="hasWorkspace"
             data-panel-toggle="right"
             :class="{ active: rightPaneVisible }"
             :title="rightPaneVisible ? 'Hide right pane' : 'Show right pane'"
@@ -266,16 +267,15 @@ defineExpose({
             ref="overflowRef"
             :open="overflowMenuOpen"
             :has-workspace="hasWorkspace"
-            :indexing-state="indexingState"
             :zoom-percent-label="zoomPercentLabel"
             :active-theme-label="activeThemeLabel"
             :show-debug-tools="showDebugTools"
             @toggle="emit('toggleOverflow')"
             @open-command-palette="emit('openCommandPalette')"
             @open-shortcuts="emit('openShortcuts')"
-          @open-about="emit('openAbout')"
-          @open-design-system-debug="emit('openDesignSystemDebug')"
-          @rebuild-index="emit('rebuildIndex')"
+            @open-about="emit('openAbout')"
+            @open-design-system-debug="emit('openDesignSystemDebug')"
+            @open-settings="emit('openSettings')"
             @close-workspace="emit('closeWorkspace')"
             @zoom-in="emit('zoomIn')"
             @zoom-out="emit('zoomOut')"

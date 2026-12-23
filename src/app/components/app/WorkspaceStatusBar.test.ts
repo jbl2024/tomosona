@@ -2,7 +2,7 @@ import { createApp, defineComponent, h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import WorkspaceStatusBar from './WorkspaceStatusBar.vue'
 
-function mountHarness() {
+function mountHarness(hasWorkspace = true, activeFileLabel = 'test.md') {
   const root = document.createElement('div')
   document.body.appendChild(root)
   const events: string[] = []
@@ -11,7 +11,8 @@ function mountHarness() {
     setup() {
       return () =>
         h(WorkspaceStatusBar, {
-          activeFileLabel: 'test.md',
+          hasWorkspace,
+          activeFileLabel,
           activeStateLabel: 'saved',
           indexStateLabel: 'indexed',
           indexStateClass: 'status-item-indexed',
@@ -38,6 +39,17 @@ function mountHarness() {
 describe('WorkspaceStatusBar', () => {
   afterEach(() => {
     document.body.innerHTML = ''
+  })
+
+  it('keeps only index status on Home and hides the footer without a workspace', () => {
+    const home = mountHarness(true, '')
+    expect(home.root.querySelector('.status-item-index')).toBeTruthy()
+    expect(home.root.querySelector('.status-item-state')).toBeNull()
+    expect(home.root.querySelector('.status-signals')).toBeNull()
+    home.app.unmount()
+    const empty = mountHarness(false)
+    expect(empty.root.querySelector('footer')).toBeNull()
+    empty.app.unmount()
   })
 
   it('renders signal counters and advances on click', () => {
@@ -85,18 +97,21 @@ describe('WorkspaceStatusBar', () => {
     mounted.app.unmount()
   })
 
-  it('reports a failed save as operational information', () => {
+  it('reports the save error and lets the user retry', () => {
+    let retries = 0
     const root = document.createElement('div')
     document.body.appendChild(root)
     const app = createApp(defineComponent({
       setup() {
         return () => h(WorkspaceStatusBar, {
+          hasWorkspace: true,
           activeFileLabel: 'test.md',
           activeStateLabel: 'editing',
           indexStateLabel: 'indexed',
           indexStateClass: 'status-item-indexed',
           spellcheckEnabled: true,
           saveError: 'disk is read-only',
+          onRetrySave: () => { retries++ },
           signalSummary: { path: 'notes/test.md', spellcheckEnabled: true, findActive: false, spellcheckCount: 0, findCount: 0, linkCount: 0 }
         })
       }
@@ -104,7 +119,9 @@ describe('WorkspaceStatusBar', () => {
 
     app.mount(root)
     const error = root.querySelector<HTMLElement>('.status-item-error')
-    expect(error?.textContent?.trim()).toBe('save failed')
+    expect(error?.textContent?.trim()).toBe('Save failed — disk is read-only')
+    root.querySelector<HTMLButtonElement>('.retry-save')?.click()
+    expect(retries).toBe(1)
     expect(error?.getAttribute('role')).toBe('alert')
     expect(error?.getAttribute('title')).toBe('disk is read-only')
     app.unmount()
@@ -117,6 +134,7 @@ describe('WorkspaceStatusBar', () => {
     const app = createApp(defineComponent({
       setup() {
         return () => h(WorkspaceStatusBar, {
+          hasWorkspace: true,
           activeFileLabel: 'test.md',
           activeStateLabel: 'saved',
           indexStateLabel: 'indexed',

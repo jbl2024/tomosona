@@ -27,7 +27,6 @@ type RootIndexingPort = {
   openIndexStatusModal: () => void
   closeIndexStatusModal: () => void
   onIndexPrimaryAction: () => Promise<void>
-  rebuildIndex: () => Promise<void>
 }
 
 type RootModalPort = {
@@ -38,7 +37,6 @@ type RootModalPort = {
 
 type RootSurfacePort = {
   overflowMenuOpen: Readonly<Ref<boolean>>
-  closeOverflowMenu: () => void
   onGlobalPointerDownInternal: (event: MouseEvent, overflowMenuOpen: boolean) => void
   openPathExternal: (path: string) => Promise<void>
   convertMarkdownToWord: (path: string) => Promise<string>
@@ -100,14 +98,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
       if (shouldReloadFiles) {
         await options.reloadAllFiles()
       }
-    })()
-  }
-
-  function rebuildIndexFromOverflow() {
-    options.surface.closeOverflowMenu()
-    return (async () => {
-      await options.indexing.rebuildIndex()
-      await options.reloadAllFiles()
     })()
   }
 
@@ -212,7 +202,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     openIndexStatusModal,
     closeIndexStatusModal,
     onIndexPrimaryAction,
-    rebuildIndexFromOverflow,
     onGlobalPointerDown,
     onExplorerError,
     onExplorerSelection,

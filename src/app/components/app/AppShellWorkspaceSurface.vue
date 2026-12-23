@@ -36,6 +36,7 @@ defineProps<{
   floatingPanel: 'left' | 'right' | null
   canPin: boolean
   sidebarVisible: boolean
+  noteOpenTarget?: (path: string) => 'existing' | 'new' | 'split'
   sidebarMode: 'explorer' | 'favorites' | 'search'
   workingFolderPath: string
   hasWorkspace: boolean
@@ -68,6 +69,7 @@ defineProps<{
   backlinksLoading: boolean
   backlinksError: string
   metadataRows: MetadataRow[]
+  canEditProperties?: boolean
   propertiesPreview: PropertyPreviewRow[]
   propertyParseErrorCount: number
   canUndo?: boolean
@@ -79,6 +81,8 @@ const emit = defineEmits<{
   dismissPanel: []
   setSidebarMode: [mode: 'explorer' | 'favorites' | 'search']
   explorerOpen: [path: string]
+  explorerSplit: [path: string]
+  editProperty: [key: string]
   explorerPathRenamed: [payload: { from: string; to: string }]
   explorerPathsMoved: [moves: PathMove[]]
   explorerPathsDeleted: [paths: string[]]
@@ -147,6 +151,8 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
 <template>
   <div class="body-row" :class="{ 'floating-left': floatingPanel === 'left' }">
     <SidebarSurface
+      :note-open-target="noteOpenTarget"
+      @explorer-split="emit('explorerSplit', $event); floatingPanel === 'left' && emit('dismissPanel')"
       ref="sidebarRef"
       :sidebar-visible="sidebarVisible"
       :sidebar-mode="sidebarMode"
@@ -227,6 +233,8 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
           :backlinks-error="backlinksError"
           :metadata-rows="metadataRows"
           :properties-preview="propertiesPreview"
+          :can-edit-properties="canEditProperties"
+          @edit-property="emit('editProperty', $event); floatingPanel === 'right' && emit('dismissPanel')"
           :property-parse-error-count="propertyParseErrorCount"
           :to-relative-path="toRelativePath"
           @toggle-favorite="emit('toggleFavorite')"
