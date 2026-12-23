@@ -204,7 +204,7 @@ export function useAppShellModalInteractions(options: UseAppShellModalInteractio
     if (event.key === 'Enter') {
       event.preventDefault()
       event.stopPropagation()
-      const target: PaletteOpenTarget = event.metaKey ? 'new-tab' : event.altKey ? 'adjacent' : 'active'
+      const target: PaletteOpenTarget = (event.metaKey || event.ctrlKey) ? 'new-tab' : event.altKey ? 'adjacent' : 'active'
       onQuickOpenEnter(target)
     }
   }

@@ -45,6 +45,7 @@ const { stub } = vi.hoisted(() => ({
         ...(name === 'AppShellChromeSurface' ? [
           h('button', { 'data-action': 'shortcuts', onClick: () => emit('open-shortcuts') }, 'Shortcuts'),
           h('button', { 'data-action': 'close-workspace', onClick: () => emit('close-workspace') }, 'Close workspace'),
+          h('button', { 'data-action': 'open-search', onClick: () => emit('open-search') }, 'Search'),
           h('button', { 'data-action': 'command-palette', onClick: () => emit('open-command-palette') }, 'Commands'),
           h('button', { 'data-action': 'theme-picker', onClick: () => emit('open-theme-picker') }, 'Themes'),
           h('button', { 'data-action': 'overflow', onClick: () => emit('toggle-overflow') }, 'Menu'),
@@ -318,6 +319,13 @@ describe('App shell integration', () => {
     click(el, 'close-shortcuts')
     await nextTick()
     expect(el.querySelector('[data-modal="shortcuts"]')).toBeNull()
+  })
+
+  it('opens universal search from the top bar without a command prefix', async () => {
+    const { el } = mountApp()
+    await vi.waitFor(() => expect(listen).toHaveBeenCalled())
+    click(el, 'open-search')
+    await vi.waitFor(() => expect(el.querySelector<HTMLInputElement>('[data-quick-open-input="true"]')?.value).toBe(''))
   })
 
   it('opens settings from the command palette and resets the palette on reopening', async () => {

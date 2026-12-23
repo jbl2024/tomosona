@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bars3Icon, SwatchIcon } from '@heroicons/vue/24/outline'
+import { EllipsisHorizontalIcon, SwatchIcon } from '@heroicons/vue/24/outline'
 import { computed, ref } from 'vue'
 import UiIconButton from '../../../shared/components/ui/UiIconButton.vue'
 import UiMenu from '../../../shared/components/ui/UiMenu.vue'
@@ -63,7 +63,7 @@ defineExpose({
       :active="open"
       @click="emit('toggle')"
     >
-      <Bars3Icon />
+      <EllipsisHorizontalIcon />
     </UiIconButton>
     <UiMenu v-if="open" class-name="overflow-menu">
       <UiMenuList>

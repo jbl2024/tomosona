@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 import type { LaunchpadRecentNote } from '../lib/appShellViewModels'
 import {
   compareNoteMatches,
+  parsePaletteQuery,
   matchCommand,
   matchNoteTitle,
   normalizePaletteText,
@@ -146,7 +147,7 @@ const HELP_ENTRIES: Array<{ id: string; label: string; description: string; keyw
 ]
 
 /** Universal palette search mode, derived from the optional query prefix. */
-export type PaletteMode = 'universal' | 'commands' | 'content' | 'help'
+export type PaletteMode = ReturnType<typeof parsePaletteQuery>['mode']
 
 /**
  * Where a palette result opens: the active pane (Enter), forced as a new tab
@@ -283,14 +284,17 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
   let passageSearchTimer: ReturnType<typeof setTimeout> | null = null
   let passageSearchEpoch = 0
 
-  const quickOpenIsActionMode = computed(() => quickOpenQuery.value.trimStart().startsWith('>'))
+  const parsedQuery = computed(() => parsePaletteQuery(quickOpenQuery.value))
+  const quickOpenMode = computed(() => parsedQuery.value.mode)
+  const rawQueryText = computed(() => parsedQuery.value.text.trim())
+  const quickOpenIsActionMode = computed(() => quickOpenMode.value === 'commands')
   const quickOpenHasTextQuery = computed(() =>
     !quickOpenIsActionMode.value && quickOpenQuery.value.trim().length > 0
   )
   const quickOpenActionQuery = computed(() => quickOpenQuery.value.trimStart().slice(1).trim().toLowerCase())
 
   const quickOpenResults = computed<QuickOpenResult[]>(() => {
-    if (!quickOpenHasTextQuery.value) return []
+    if (!quickOpenHasTextQuery.value || quickOpenMode.value !== 'universal') return []
     const rawQuery = quickOpenQuery.value.trim()
     const q = normalizeSearchText(rawQuery)
 
@@ -426,26 +430,6 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
       })
   })
 
-  /**
-   * Search mode derived from the optional, reversible query prefix:
-   * `>` commands, `#` content, `?` help, otherwise universal.
-   */
-  const quickOpenMode = computed<PaletteMode>(() => {
-    const raw = quickOpenQuery.value.trimStart()
-    if (raw.startsWith('>')) return 'commands'
-    if (raw.startsWith('#')) return 'content'
-    if (raw.startsWith('?')) return 'help'
-    return 'universal'
-  })
-
-  const rawQueryText = computed(() => {
-    const raw = quickOpenQuery.value.trimStart()
-    if (raw.startsWith('>') || raw.startsWith('#') || raw.startsWith('?')) {
-      return raw.slice(1).trim()
-    }
-    return raw.trim()
-  })
-
   function noteTitleOf(path: string): string {
     const relative = quickOpenDocumentPort.toRelativePath(path)
     const name = relative.split('/').pop() ?? relative
@@ -556,7 +540,7 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
   const paletteResults = computed<PaletteResult[]>(() => {
     if (quickOpenMode.value === 'content') return passageResults.value
     if (quickOpenMode.value === 'help') return helpResults.value
-    if (quickOpenMode.value !== 'universal') return []
+    const notesOnly = quickOpenMode.value === 'notes'
     const query = rawQueryText.value
     if (!query) return []
 
@@ -576,6 +560,8 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
         folder: noteFolderOf(entry.path),
         matchKind: entry.match.kind
       }))
+
+    if (notesOnly) return noteMatches
 
     const dailyResults: PaletteResult[] = []
     if (quickOpenDocumentPort.isIsoDate(query) && quickOpenDataPort.workingFolderPath.value) {
@@ -601,7 +587,11 @@ export function useAppQuickOpen(options: UseAppQuickOpenOptions) {
 
     const passages = passageResults.value
 
-    return [...dailyResults, ...noteMatches, ...passages, ...commandResults, { kind: 'create', title: query }]
+    const results: PaletteResult[] = [...dailyResults, ...noteMatches, ...passages, ...commandResults]
+    if (!dailyResults.length && !noteMatches.some((note) => note.matchKind === 'exact')) {
+      results.push({ kind: 'create', title: query })
+    }
+    return results
   })
 
   /**

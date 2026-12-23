@@ -130,6 +130,7 @@ import { PALETTE_ACTION_PRIORITY, useAppShellPaletteActions } from './composable
 import { useAppShellEntryActions } from './composables/useAppShellEntryActions'
 import { useAppShellModals } from './composables/useAppShellModals'
 import { useAppShellTerminal } from './composables/useAppShellTerminal'
+import { useAdaptivePanels } from './composables/useAdaptivePanels'
 import { useAppShellQuickOpen } from './composables/useAppShellQuickOpen'
 import { useAppThemePicker } from './composables/useAppThemePicker'
 import { useAppShellOpenFlow, type RefreshBacklinksOptions } from './composables/useAppShellOpenFlow'
@@ -273,7 +274,7 @@ const {
   scrollQuickOpenActiveItemIntoView: () => {
     if (!quickOpenVisible.value) return
     void nextTick(() => {
-      document.querySelector<HTMLElement>('[data-modal="quick-open"] .modal-list .modal-item.active')
+      document.querySelector<HTMLElement>('[data-modal="quick-open"] .modal-list :is(.modal-item, .palette-row).active')
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
     })
   }
@@ -411,6 +412,17 @@ const appVersion = packageJson.version
 let shellOpenFlow: ReturnType<typeof useAppShellOpenFlow> | null = null
 
 const paneCount = computed(() => Object.keys(multiPane.layout.value.panesById).length)
+const panels = useAdaptivePanels({
+  sidebarVisible: workspace.sidebarVisible,
+  rightPaneVisible: workspace.rightPaneVisible,
+  setSidebarMode: workspace.setSidebarMode,
+  leftPaneWidth,
+  rightPaneWidth,
+  paneCount
+})
+watch(quickOpenVisible, (visible) => {
+  if (visible) panels.dismiss()
+})
 const activeFilePath = computed(() => multiPane.getActiveDocumentPath())
 const activeEditorSignalSummary = computed(() => {
   return resolveActiveEditorSignalSummary(
@@ -1052,8 +1064,8 @@ const {
 shellOpenFlow = useAppShellOpenFlow({
   workspacePort: {
     workingFolderPath: filesystem.workingFolderPath,
-    sidebarVisible: workspace.sidebarVisible,
-    setSidebarMode: (mode) => workspace.setSidebarMode(mode),
+    sidebarVisible: panels.sidebarVisible,
+    setSidebarMode: panels.setSidebarMode,
     errorMessage: filesystem.errorMessage
   },
   editorPort: {
@@ -1139,8 +1151,8 @@ const paneRuntime = useAppShellPaneRuntime({
   editorRef,
   workspace: {
     sidebarMode: workspace.sidebarMode,
-    setSidebarMode: (mode) => workspace.setSidebarMode(mode),
-    toggleSidebar: () => workspace.toggleSidebar()
+    setSidebarMode: panels.setSidebarMode,
+    toggleSidebar: panels.toggleSidebar
   },
   search: {
     selectGlobalSearchMode: (mode) => selectGlobalSearchMode(mode)
@@ -1267,7 +1279,6 @@ const {
   backShortcutLabel,
   forwardShortcutLabel,
   homeShortcutLabel,
-  commandPaletteShortcutLabel,
   zoomPercentLabel,
   backHistoryItems,
   forwardHistoryItems,
@@ -1365,7 +1376,7 @@ const commands = useAppShellCommands({
     hasWorkspace: filesystem.hasWorkspace,
     activeFilePath,
     allWorkspaceFiles,
-    setSidebarMode: (mode) => workspace.setSidebarMode(mode),
+    setSidebarMode: panels.setSidebarMode,
     notifyError: (message) => filesystem.notifyError(message),
     notifySuccess: (message) => filesystem.notifySuccess(message)
   },
@@ -1794,8 +1805,8 @@ useAppShellKeyboard({
       openSearchPanel()
     },
     showExplorerForActiveFile,
-    toggleSidebar: () => workspace.toggleSidebar(),
-    toggleRightPane: () => workspace.toggleRightPane(),
+    toggleSidebar: panels.toggleSidebar,
+    toggleRightPane: panels.toggleRightPane,
     saveActiveTab
   }
 })
@@ -1821,10 +1832,10 @@ useAppShellKeyboard({
       :back-shortcut-label="backShortcutLabel"
       :forward-shortcut-label="forwardShortcutLabel"
       :home-shortcut-label="homeShortcutLabel"
-      :command-palette-shortcut-label="commandPaletteShortcutLabel"
+      :search-shortcut-label="isMacOs ? 'Cmd+P' : 'Ctrl+P'"
       :has-workspace="filesystem.hasWorkspace.value"
-      :sidebar-visible="workspace.sidebarVisible.value"
-      :right-pane-visible="workspace.rightPaneVisible.value"
+      :sidebar-visible="panels.sidebarVisible.value"
+      :right-pane-visible="panels.rightPaneVisible.value"
       :history-menu-open="historyMenuOpen"
       :history-menu-style="historyMenuStyle"
       :back-items="backHistoryItems"
@@ -1849,9 +1860,10 @@ useAppShellKeyboard({
       @close-pane="closeActivePaneFromPalette()"
       @join-panes="joinPanesFromPalette()"
       @reset-layout="resetPaneLayoutFromPalette()"
-      @toggle-sidebar="workspace.toggleSidebar()"
-      @toggle-right-pane="workspace.toggleRightPane()"
+      @toggle-sidebar="panels.toggleSidebar()"
+      @toggle-right-pane="panels.toggleRightPane()"
       @toggle-overflow="toggleOverflowMenu"
+      @open-search="void openQuickOpen()"
       @open-command-palette="openCommandPalette"
       @open-shortcuts="openShortcutsFromOverflow"
       @open-about="openAboutFromOverflow"
@@ -1867,12 +1879,16 @@ useAppShellKeyboard({
     <main class="workspace-stack">
     <AppShellWorkspaceSurface
       ref="explorerRef"
-      :sidebar-visible="workspace.sidebarVisible.value"
+      :sidebar-visible="panels.sidebarVisible.value"
       :sidebar-mode="workspace.sidebarMode.value"
       :working-folder-path="filesystem.workingFolderPath.value"
       :has-workspace="filesystem.hasWorkspace.value"
       :left-pane-width="leftPaneWidth"
-      :right-pane-visible="workspace.rightPaneVisible.value"
+      :floating-panel="panels.temporary.value"
+      :can-pin="panels.rightFits.value"
+      @toggle-pin="panels.togglePin"
+      @dismiss-panel="panels.dismiss"
+      :right-pane-visible="panels.rightPaneVisible.value"
       :right-pane-width="rightPaneWidth"
       :active-file-path="activeFilePath"
       :active-note-title="activeNoteTitle"
@@ -1926,7 +1942,7 @@ useAppShellKeyboard({
       @run-global-search="runGlobalSearch"
       @select-global-search-mode="onGlobalSearchModeSelect"
       @open-search-result="onSearchResultOpen"
-      @resize-start="beginResize"
+      @resize-start="(side, event) => beginResize(side, event, panels.resizeLimit(side))"
       @toggle-favorite="void toggleActiveNoteFavoriteFromRightPane()"
       @active-note-toggle-source-mode="void toggleActiveNoteSourceMode()"
       @active-note-add-to-context="toggleActiveNoteInConstitutedContext()"

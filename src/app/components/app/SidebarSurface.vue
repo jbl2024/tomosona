@@ -186,6 +186,7 @@ defineExpose({
 
 <style scoped>
 .activity-bar {
+  flex: 0 0 44px;
   width: 44px;
   border-right: 1px solid var(--left-rail-border);
   background: var(--left-rail-bg);

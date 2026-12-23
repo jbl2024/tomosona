@@ -37,29 +37,31 @@ export function useAppShellChromeRuntime(options: UseAppShellChromeRuntimeOption
     side: 'left' | 'right'
     startX: number
     startWidth: number
+    limit: number
   } | null>(null)
   const leftPaneWidth = ref(290)
   const rightPaneWidth = ref(300)
 
-  function beginResize(side: 'left' | 'right', event: MouseEvent) {
+  function beginResize(side: 'left' | 'right', event: MouseEvent, limit = Infinity) {
     event.preventDefault()
     resizeState.value = {
       side,
       startX: event.clientX,
+      limit,
       startWidth: side === 'left' ? leftPaneWidth.value : rightPaneWidth.value
     }
   }
 
   function onPointerMove(event: MouseEvent) {
     if (!resizeState.value) return
-    const { side, startWidth, startX } = resizeState.value
+    const { side, startWidth, startX, limit } = resizeState.value
     const delta = event.clientX - startX
 
     if (side === 'left') {
-      leftPaneWidth.value = Math.min(420, Math.max(180, startWidth + delta))
+      leftPaneWidth.value = Math.min(420, limit, Math.max(180, startWidth + delta))
       return
     }
-    rightPaneWidth.value = Math.min(560, Math.max(220, startWidth - delta))
+    rightPaneWidth.value = Math.min(560, limit, Math.max(220, startWidth - delta))
   }
 
   function stopResize() {

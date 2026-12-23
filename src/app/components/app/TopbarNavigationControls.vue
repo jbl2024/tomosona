@@ -2,7 +2,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CommandLineIcon,
+  MagnifyingGlassIcon,
   HomeIcon
 } from '@heroicons/vue/24/outline'
 import { ref, type CSSProperties } from 'vue'
@@ -34,7 +34,7 @@ const props = defineProps<{
   backShortcutLabel: string
   forwardShortcutLabel: string
   homeShortcutLabel: string
-  commandPaletteShortcutLabel: string
+  searchShortcutLabel: string
   hasWorkspace: boolean
   sidebarVisible: boolean
   rightPaneVisible: boolean
@@ -69,6 +69,7 @@ const emit = defineEmits<{
   toggleSidebar: []
   toggleRightPane: []
   toggleOverflow: []
+  openSearch: []
   openCommandPalette: []
   openShortcuts: []
   openAbout: []
@@ -116,7 +117,7 @@ defineExpose({
   <header class="topbar">
     <div class="topbar-content">
       <div class="topbar-side topbar-side-left">
-        <div class="toolbar-group toolbar-group-window">
+        <div class="toolbar-group toolbar-group-window" data-panel-toggle="left">
           <UiIconButton
             class-name="toolbar-icon-btn"
             :active="sidebarVisible"
@@ -126,7 +127,7 @@ defineExpose({
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" ry="1.5" />
-              <line x1="5.5" y1="2.5" x2="5.5" y2="13.5" />
+              <rect x="2" y="3" width="4" height="10" fill="currentColor" stroke="none" />
             </svg>
           </UiIconButton>
         </div>
@@ -217,31 +218,20 @@ defineExpose({
       <button
         type="button"
         class="command-trigger"
+        aria-haspopup="dialog"
         :disabled="!hasWorkspace"
-        :title="`Search or type a command (${commandPaletteShortcutLabel})`"
-        :aria-label="`Search or type a command (${commandPaletteShortcutLabel})`"
-        @click="emit('openCommandPalette')"
+        :title="`Search notes, content, or commands (${searchShortcutLabel})`"
+        :aria-label="`Search notes, content, or commands (${searchShortcutLabel})`"
+        @click="emit('openSearch')"
       >
         <span class="command-trigger-copy">
-          <CommandLineIcon class="command-trigger-icon" />
-          <span class="command-trigger-label">Search or type a command...</span>
+          <MagnifyingGlassIcon class="command-trigger-icon" />
+          <span class="command-trigger-label">Search<span class="command-trigger-detail"> notes, content, or commands</span>...</span>
         </span>
-        <span class="command-trigger-shortcut">{{ commandPaletteShortcutLabel }}</span>
+        <span class="command-trigger-shortcut">{{ searchShortcutLabel }}</span>
       </button>
 
       <div class="topbar-side topbar-side-right">
-        <div class="toolbar-group">
-          <UiIconButton
-            class-name="toolbar-icon-btn"
-            :disabled="!hasWorkspace"
-            title="Home"
-            aria-label="Home"
-            @click="emit('openToday')"
-          >
-            <HomeIcon />
-          </UiIconButton>
-        </div>
-
         <div class="toolbar-group">
           <MultiPaneToolbarMenu
             :can-split="paneCount < 4"
@@ -258,6 +248,7 @@ defineExpose({
           <button
             type="button"
             class="toolbar-icon-btn"
+            data-panel-toggle="right"
             :class="{ active: rightPaneVisible }"
             :title="rightPaneVisible ? 'Hide right pane' : 'Show right pane'"
             :aria-label="rightPaneVisible ? 'Hide right pane' : 'Show right pane'"
@@ -265,7 +256,7 @@ defineExpose({
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" ry="1.5" />
-              <line x1="10" y1="2.5" x2="10" y2="13.5" />
+              <rect x="10" y="3" width="4" height="10" fill="currentColor" stroke="none" />
             </svg>
           </button>
         </div>
@@ -326,7 +317,7 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: max-content;
 }
 
 .topbar-side-left {
@@ -336,6 +327,12 @@ defineExpose({
 .topbar-side-right {
   flex: 1 1 0;
   justify-content: flex-end;
+}
+
+.topbar :deep(.toolbar-icon-btn svg) {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.65;
 }
 
 .toolbar-group {
@@ -359,27 +356,25 @@ defineExpose({
 }
 
 .command-trigger {
-  flex: 0 1 440px;
-  min-width: 220px;
-  max-width: 520px;
-  height: 30px;
+  flex: 0 1 44%;
+  min-width: 32px;
+  max-width: 630px;
+  height: 32px;
   border: 1px solid var(--topbar-command-border);
   border-radius: 10px;
-  background: var(--topbar-command-bg);
-  color: var(--topbar-text);
+  background: var(--input-bg, var(--topbar-command-bg));
+  color: var(--input-text);
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0 12px;
   box-shadow: var(--topbar-command-shadow);
-  backdrop-filter: blur(10px);
+  cursor: pointer;
 }
 
 .command-trigger:hover:not(:disabled) {
   border-color: var(--border-strong);
-  background: var(--topbar-command-hover-bg);
-  color: var(--topbar-text-strong);
 }
 
 .command-trigger:disabled {
@@ -412,7 +407,10 @@ defineExpose({
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 600;
-  color: var(--topbar-command-shortcut);
+  color: var(--text-dim);
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+  padding: 1px 5px;
 }
 
 .history-menu {
@@ -457,33 +455,24 @@ defineExpose({
   color: var(--text-dim);
 }
 
-@media (min-width: 981px) {
-  :global(.ide-root.macos-overlay .topbar-content) {
-    padding-left: 84px;
-  }
+:global(.ide-root.macos-overlay .topbar-content) {
+  padding-left: 84px;
 }
 
-@media (max-width: 980px) {
-  .topbar-content {
-    gap: 4px;
-    padding: 0 8px;
-  }
-
-  .command-trigger {
-    flex-basis: 280px;
-  }
+@media (max-width: 880px) {
+  .topbar-content, .topbar-side { gap: 4px; }
+  .toolbar-group { padding-right: 4px; gap: 2px; }
+  .command-trigger-detail { display: none; }
 }
 
-@media (max-width: 760px) {
-  .command-trigger {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
+@media (max-width: 590px) {
+  .command-trigger-shortcut { display: none; }
+  .command-trigger { padding: 0 8px; }
+  .toolbar-group { padding-right: 0; border: 0; }
+}
 
-  .command-trigger-shortcut,
-  .toolbar-group-window,
-  .toolbar-group-nav-tail {
-    display: none;
-  }
+@media (max-width: 460px) {
+  .command-trigger-label { display: none; }
+  .command-trigger { justify-content: center; }
 }
 </style>

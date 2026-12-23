@@ -53,7 +53,18 @@
   pointer-events: auto;
 }
 
-@media (max-width: 840px) {
+@container editor-pane (max-width: 600px) {
+  .editor-holder:not(.editor-holder--source) {
+    padding-inline: 8px;
+  }
+
+  .editor-content-shell {
+    padding-left: 2.5rem;
+    padding-right: 1rem;
+  }
+}
+
+@container editor-pane (max-width: 420px) {
   .editor-content-shell {
     max-width: 100%;
     padding-left: 1rem;
@@ -559,8 +570,7 @@
   background: var(--editor-block-control-hover);
 }
 
-/* Match the reduced content padding in small windows without covering text. */
-@media (max-width: 840px) {
+@container editor-pane (max-width: 420px) {
   .editor-holder .tomosona-block-controls.is-compact {
     flex-direction: column;
     width: 32px;

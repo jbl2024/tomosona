@@ -178,15 +178,15 @@ const hasRowSplit = computed(() => paneList.value.length >= 3)
 
 const gridColumns = computed(() => {
   if (!hasColumnSplit.value) return '1fr'
-  const a = `${columnSplitRatio.value}%`
-  const b = `${100 - columnSplitRatio.value}%`
+  const a = `minmax(0, ${columnSplitRatio.value}fr)`
+  const b = `minmax(0, ${100 - columnSplitRatio.value}fr)`
   return `${a} ${RESIZER_TRACK_PX}px ${b}`
 })
 
 const gridRows = computed(() => {
   if (!hasRowSplit.value) return '1fr'
-  const a = `${rowSplitRatio.value}%`
-  const b = `${100 - rowSplitRatio.value}%`
+  const a = `minmax(0, ${rowSplitRatio.value}fr)`
+  const b = `minmax(0, ${100 - rowSplitRatio.value}fr)`
   return `${a} ${RESIZER_TRACK_PX}px ${b}`
 })
 
@@ -566,6 +566,7 @@ onBeforeUnmount(() => {
 }
 
 .editor-pane {
+  container: editor-pane / inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;

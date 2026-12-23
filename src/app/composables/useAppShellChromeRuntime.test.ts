@@ -20,6 +20,15 @@ describe('useAppShellChromeRuntime', () => {
     vi.restoreAllMocks()
   })
 
+  it('limits dragging so the splitter stays available', () => {
+    const h = harness()
+    h.beginResize('right', new MouseEvent('mousedown', { clientX: 500 }), 350)
+    h.onPointerMove(new MouseEvent('mousemove', { clientX: 300 }))
+    expect(h.rightPaneWidth.value).toBe(350)
+    h.onPointerMove(new MouseEvent('mousemove', { clientX: 510 }))
+    expect(h.rightPaneWidth.value).toBe(290)
+  })
+
   it('owns independent overflow state and refreshes zoom only when opening', () => {
     const h = harness()
     const other = harness()

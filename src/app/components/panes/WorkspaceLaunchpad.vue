@@ -317,7 +317,7 @@ function shortUpdatedLabel(value: string): string {
           <button type="button" class="launchpad-action-row" @click="emit('quickStart', 'command-palette')">
             <span class="launchpad-action-icon launchpad-action-icon-command"><CommandLineIcon /></span>
             <span class="launchpad-action-copy">
-              <strong>Search &amp; Commands</strong>
+              <strong>Command palette</strong>
               <span>Press Cmd/Ctrl+Shift+P anywhere</span>
             </span>
           </button>
@@ -745,7 +745,7 @@ function shortUpdatedLabel(value: string): string {
   color: color-mix(in srgb, var(--text-dim) 70%, var(--text-main));
 }
 
-@media (max-width: 960px) {
+@container editor-pane (max-width: 760px) {
   .launchpad-shell {
     padding: 10px;
   }

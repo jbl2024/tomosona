@@ -57,7 +57,7 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
         :title="spellcheckEnabled ? 'Next spelling issue (Shift+click: previous)' : 'Enable spellcheck'"
         @click="spellcheckEnabled ? navigateSignal('spellcheck', $event) : emit('toggle-spellcheck')"
       >
-        {{ spellcheckEnabled ? `${signalSummary.spellcheckCount} ${signalSummary.spellcheckCount === 1 ? 'faute' : 'fautes'}` : 'spellcheck off' }}
+        {{ spellcheckEnabled ? `${signalSummary.spellcheckCount} ${signalSummary.spellcheckCount === 1 ? 'spelling issue' : 'spelling issues'}` : 'spellcheck off' }}
       </button>
       <button
         v-if="spellcheckEnabled"
@@ -76,7 +76,7 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
         title="Next search result (Shift+click: previous)"
         @click="navigateSignal('find', $event)"
       >
-        {{ signalSummary.findCount }} {{ signalSummary.findCount === 1 ? 'résultat' : 'résultats' }}
+        {{ signalSummary.findCount }} {{ signalSummary.findCount === 1 ? 'result' : 'results' }}
       </button>
       <button
         type="button"
@@ -238,4 +238,8 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
   }
 }
 
+@media (max-width: 580px) {
+  .status-item, .status-signal { padding-inline: 4px; }
+  .status-item-state { width: auto; }
+}
 </style>

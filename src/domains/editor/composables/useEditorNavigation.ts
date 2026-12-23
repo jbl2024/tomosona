@@ -18,7 +18,7 @@ import { snippetRevealTargets } from '../../../shared/lib/searchSnippets'
  * - Operates on a provided `Editor` getter and emits outline via callback.
  * - Does not mutate host session state or persistence metadata.
  */
-export type EditorHeadingNode = { level: 1 | 2 | 3; text: string }
+export type EditorHeadingNode = { level: 1 | 2 | 3; text: string; current?: boolean }
 
 /**
  * Anchor lookup request accepted by `revealAnchor`.
@@ -112,11 +112,23 @@ export function useEditorNavigation(options: UseEditorNavigationOptions) {
   }
 
   /** Parses current outline from heading nodes in the active document. */
-  function parseOutlineFromDoc(): EditorHeadingNode[] {
+  function parseOutlineFromDoc(markSelection = false): EditorHeadingNode[] {
     const editor = options.getEditor()
     if (!editor) return []
 
-    return collectOutline(editor.state.doc).map((heading) => ({ ...heading }))
+    const outline = collectOutline(editor.state.doc).map((heading) => ({ ...heading }))
+    const cursor = editor.state.selection?.$from
+    if (markSelection && cursor && outline.length) {
+      // Count preceding siblings using the cached subtrees, including nested headings.
+      let count = 0
+      for (let depth = 0; depth < cursor.depth; depth++) {
+        const parent = cursor.node(depth)
+        for (let i = 0; i < cursor.index(depth); i++) count += collectOutline(parent.child(i)).length
+      }
+      if (cursor.parent.type.name === 'heading' && cursor.parent.textContent.trim()) count++
+      if (count > 0) outline[count - 1].current = true
+    }
+    return outline
   }
 
   /** Debounces outline emission to avoid flooding parent listeners during typing. */
@@ -135,7 +147,7 @@ export function useEditorNavigation(options: UseEditorNavigationOptions) {
     let visibleIndex = 0
     let targetPos = -1
     editor.state.doc.descendants((node, pos) => {
-      if (node.type.name !== 'heading') return
+      if (node.type.name !== 'heading' || !node.textContent.trim()) return
       if (visibleIndex === index) {
         targetPos = pos + 1
         return false

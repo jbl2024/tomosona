@@ -33,6 +33,8 @@ export type AppShellWorkspaceSurfaceExposed = {
 }
 
 defineProps<{
+  floatingPanel: 'left' | 'right' | null
+  canPin: boolean
   sidebarVisible: boolean
   sidebarMode: 'explorer' | 'favorites' | 'search'
   workingFolderPath: string
@@ -73,6 +75,8 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
+  togglePin: []
+  dismissPanel: []
   setSidebarMode: [mode: 'explorer' | 'favorites' | 'search']
   explorerOpen: [path: string]
   explorerPathRenamed: [payload: { from: string; to: string }]
@@ -141,7 +145,7 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
 </script>
 
 <template>
-  <div class="body-row">
+  <div class="body-row" :class="{ 'floating-left': floatingPanel === 'left' }">
     <SidebarSurface
       ref="sidebarRef"
       :sidebar-visible="sidebarVisible"
@@ -163,7 +167,7 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
       :can-undo="canUndo"
       :known-file-paths="knownFilePaths"
       @set-sidebar-mode="emit('setSidebarMode', $event)"
-      @explorer-open="emit('explorerOpen', $event)"
+      @explorer-open="emit('explorerOpen', $event); floatingPanel === 'left' && emit('dismissPanel')"
       @explorer-path-renamed="emit('explorerPathRenamed', $event)"
       @explorer-paths-moved="emit('explorerPathsMoved', $event)"
       @explorer-paths-deleted="emit('explorerPathsDeleted', $event)"
@@ -172,19 +176,19 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
       @explorer-error="emit('explorerError', $event)"
       @explorer-convert-to-word="emit('explorerConvertToWord', $event)"
       @explorer-undo="emit('explorerUndo')"
-      @favorites-open="emit('favoritesOpen', $event)"
+      @favorites-open="emit('favoritesOpen', $event); floatingPanel === 'left' && emit('dismissPanel')"
       @favorites-remove="emit('favoritesRemove', $event)"
       @select-working-folder="emit('selectWorkingFolder')"
       @update-search-query="emit('updateSearchQuery', $event)"
       @run-global-search="emit('runGlobalSearch')"
       @select-global-search-mode="emit('selectGlobalSearchMode', $event)"
-      @open-search-result="emit('openSearchResult', $event)"
+      @open-search-result="emit('openSearchResult', $event); floatingPanel === 'left' && emit('dismissPanel')"
     />
 
     <section class="workspace-column">
       <div class="workspace-row">
         <div
-          v-if="sidebarVisible"
+          v-if="sidebarVisible && floatingPanel !== 'left'"
           class="splitter"
           @mousedown="emit('resizeStart', 'left', $event)"
         ></div>
@@ -194,7 +198,7 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
         </main>
 
         <div
-          v-if="rightPaneVisible"
+          v-if="rightPaneVisible && floatingPanel !== 'right'"
           class="splitter"
           @mousedown="emit('resizeStart', 'right', $event)"
         ></div>
@@ -202,6 +206,10 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
         <EditorRightPane
           v-if="rightPaneVisible"
           :width="rightPaneWidth"
+          :floating="floatingPanel === 'right'"
+          :can-pin="canPin"
+          @toggle-pin="emit('togglePin')"
+          @dismiss="emit('dismissPanel')"
           :active-note-path="activeFilePath"
           :active-note-title="activeNoteTitle"
           :active-state-label="activeStateLabel"
@@ -225,11 +233,22 @@ defineExpose<AppShellWorkspaceSurfaceExposed>({
           @open-note-history="emit('activeNoteOpenHistory')"
           @page-protection-action="emit('pageProtectionAction', $event)"
           @active-note-toggle-source-mode="emit('activeNoteToggleSourceMode')"
-          @outline-click="emit('outlineClick', $event)"
-          @backlink-open="emit('backlinkOpen', $event)"
+          @outline-click="emit('outlineClick', $event); floatingPanel === 'right' && emit('dismissPanel')"
+          @backlink-open="emit('backlinkOpen', $event); floatingPanel === 'right' && emit('dismissPanel')"
         />
       </div>
       <slot name="terminal" />
     </section>
   </div>
 </template>
+
+<style scoped>
+.body-row { position: relative; }
+.floating-left :deep(.left-sidebar) {
+  position: absolute;
+  inset: 0 auto 0 44px;
+  max-width: calc(100% - 44px);
+  z-index: 45;
+  box-shadow: var(--menu-shadow);
+}
+</style>

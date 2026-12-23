@@ -127,6 +127,13 @@ watch([activeNotePath, () => pageUnlock.state.value], () => {
   })
 })
 
+// A background editor can finish loading after the user has focused another pane.
+const paneOutline = shallowRef<Array<{ level: 1 | 2 | 3; text: string }>>([])
+watch(activeNotePath, () => { paneOutline.value = [] })
+watch([paneOutline, () => props.isActivePane, pageReady], () => {
+  if (props.isActivePane) emit('outline', pageReady.value ? paneOutline.value : [])
+})
+
 const editorSurfaceRef = ref<EditorSurfaceExposed | null>(null)
 // Start the chunk alongside the lock check, but only when a document is requested.
 // Keep the existing editor mounted across tab changes and protected-page reads.
@@ -238,7 +245,7 @@ defineExpose<EditorSurfaceExposed>({
     :cursor-blink="cursorBlink"
     @status="emit('status', $event)"
     @path-renamed="emit('path-renamed', $event)"
-    @outline="emit('outline', $event)"
+    @outline="paneOutline = $event"
     @properties="emit('properties', $event)"
     @signal-summary="emit('signal-summary', $event)"
     @external-reload="emit('external-reload', $event)"

@@ -27,7 +27,7 @@ const props = defineProps<{
   backShortcutLabel: string
   forwardShortcutLabel: string
   homeShortcutLabel: string
-  commandPaletteShortcutLabel: string
+  searchShortcutLabel: string
   hasWorkspace: boolean
   sidebarVisible: boolean
   rightPaneVisible: boolean
@@ -61,6 +61,7 @@ const emit = defineEmits<{
   toggleSidebar: []
   toggleRightPane: []
   toggleOverflow: []
+  openSearch: []
   openCommandPalette: []
   openShortcuts: []
   openAbout: []
@@ -103,7 +104,7 @@ defineExpose<AppShellChromeSurfaceExposed>({
       :back-shortcut-label="backShortcutLabel"
       :forward-shortcut-label="forwardShortcutLabel"
       :home-shortcut-label="homeShortcutLabel"
-      :command-palette-shortcut-label="commandPaletteShortcutLabel"
+      :search-shortcut-label="searchShortcutLabel"
       :has-workspace="hasWorkspace"
       :sidebar-visible="sidebarVisible"
       :right-pane-visible="rightPaneVisible"
@@ -134,6 +135,7 @@ defineExpose<AppShellChromeSurfaceExposed>({
       @toggle-sidebar="emit('toggleSidebar')"
       @toggle-right-pane="emit('toggleRightPane')"
       @toggle-overflow="emit('toggleOverflow')"
+      @open-search="emit('openSearch')"
       @open-command-palette="emit('openCommandPalette')"
       @open-shortcuts="emit('openShortcuts')"
       @open-about="emit('openAbout')"

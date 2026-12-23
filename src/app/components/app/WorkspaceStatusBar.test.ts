@@ -46,8 +46,8 @@ describe('WorkspaceStatusBar', () => {
     const findButton = mounted.root.querySelector<HTMLButtonElement>('.status-signal--find')
     const linkButton = mounted.root.querySelector<HTMLButtonElement>('.status-signal--link')
 
-    expect(spellingButton?.textContent).toContain('2 fautes')
-    expect(findButton?.textContent).toContain('3 résultats')
+    expect(spellingButton?.textContent).toContain('2 spelling issues')
+    expect(findButton?.textContent).toContain('3 results')
     expect(linkButton?.textContent).toContain('1 link')
 
     spellingButton?.click()
