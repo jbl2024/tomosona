@@ -245,7 +245,7 @@ describe('EditorRuler', () => {
     let ignore = false
     const { root, editor, summaries, app } = await mountRuler({ ignoreWords: () => ignore })
     try {
-      expect(root.querySelectorAll('.editor-ruler-signal--spellcheck')).toHaveLength(1)
+      await vi.waitFor(() => expect(root.querySelectorAll('.editor-ruler-signal--spellcheck')).toHaveLength(1))
       ignore = true
       refreshSpellcheckDecorations(editor, 'en')
       await flushRuler()

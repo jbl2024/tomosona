@@ -83,10 +83,11 @@ export function useAppShellLaunchpad(options: UseAppShellLaunchpadOptions) {
   )
 
   const launchpadShowWizardAction = computed(() =>
-    !options.hasWorkspace.value || options.allWorkspaceFiles.value.length === 0
+    !options.hasWorkspace.value || (!options.loadingAllFiles.value && options.allWorkspaceFiles.value.length === 0)
   )
 
   function resetWorkspaceRecentState() {
+    recentUpdatedNotesRequestToken++
     recentViewedNotes.value = []
     recentUpdatedNotes.value = []
     recentUpdatedNotesCacheKey = ''
@@ -162,19 +163,24 @@ export function useAppShellLaunchpad(options: UseAppShellLaunchpadOptions) {
 
   async function refreshLaunchpadUpdatedNotes() {
     const root = options.workingFolderPath.value
+    const requestToken = ++recentUpdatedNotesRequestToken
     if (!root) {
       recentUpdatedNotes.value = []
       recentUpdatedNotesCacheKey = ''
       return
     }
 
-    const fileSignature = options.allWorkspaceFiles.value.join('\n')
+    if (options.loadingAllFiles.value) return
+    const files = options.allWorkspaceFiles.value
+    const fileSignature = files.join('\n')
     const cacheKey = `${options.normalizePathKey(root)}::${recentNotesRefreshNonce.value}::${fileSignature}`
     if (cacheKey === recentUpdatedNotesCacheKey) return
 
-    const requestToken = ++recentUpdatedNotesRequestToken
-    const rows = await Promise.all(
-      options.allWorkspaceFiles.value.map(async (path) => {
+    // Bound the IPC queue so opening a note can interleave with metadata reads.
+    const rows = []
+    const batchSize = 8
+    for (let i = 0; i < files.length; i += batchSize) {
+      const batch = await Promise.all(files.slice(i, i + batchSize).map(async (path) => {
         try {
           const metadata = await options.readFileMetadata(path)
           return {
@@ -186,9 +192,10 @@ export function useAppShellLaunchpad(options: UseAppShellLaunchpadOptions) {
         } catch {
           return null
         }
-      })
-    )
-    if (requestToken !== recentUpdatedNotesRequestToken) return
+      }))
+      if (requestToken !== recentUpdatedNotesRequestToken || root !== options.workingFolderPath.value) return
+      rows.push(...batch)
+    }
 
     recentUpdatedNotes.value = rows
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
@@ -235,6 +242,7 @@ export function useAppShellLaunchpad(options: UseAppShellLaunchpadOptions) {
     [
       () => options.workingFolderPath.value,
       () => options.allWorkspaceFiles.value,
+      () => options.loadingAllFiles.value,
       () => recentNotesRefreshNonce.value
     ],
     () => {

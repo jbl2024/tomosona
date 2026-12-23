@@ -6,6 +6,10 @@ import { collectSpellcheckDecorationRanges, SpellcheckExtension, getSpellcheckSt
 
 vi.setConfig({ testTimeout: 15000 })
 
+async function waitForCheck(editor: Editor) {
+  await vi.waitFor(() => expect(getSpellcheckState(editor.state).pending).toBeNull())
+}
+
 describe('SpellcheckExtension', () => {
   it('adds the spellcheck extension without changing the editor contract', () => {
     const editor = new Editor({
@@ -98,15 +102,17 @@ describe('SpellcheckExtension', () => {
       content: '',
       extensions: [StarterKit, SpellcheckExtension.configure({ getLanguage: () => 'en' })]
     })
-    await Promise.resolve()
+    await waitForCheck(editor)
     const add = vi.spyOn(DecorationSet.prototype, 'add')
     try {
       editor.commands.setContent('<p>Hello wrld wrld</p>'.repeat(500))
+      await waitForCheck(editor)
       const ranges = getSpellcheckState(editor.state).decorations.find()
       expect(ranges).toHaveLength(1000)
       expect(ranges.every(({ from, to }) => editor.state.doc.textBetween(from, to) === 'wrld')).toBe(true)
       expect(add).toHaveBeenCalledTimes(1)
       editor.commands.setContent('<p>Hello world</p>')
+      await waitForCheck(editor)
       expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(0)
     } finally {
       add.mockRestore()
@@ -127,6 +133,7 @@ describe('SpellcheckExtension', () => {
       await Promise.resolve()
       isWordIgnored.mockClear()
       editor.view.dispatch(editor.state.tr.insertText('Hello ', 1))
+      await waitForCheck(editor)
       expect(isWordIgnored).toHaveBeenCalledTimes(3)
       const ranges = getSpellcheckState(editor.state).decorations.find()
       expect(ranges).toHaveLength(500)
@@ -134,15 +141,19 @@ describe('SpellcheckExtension', () => {
 
       // Mark changes create a new block and must invalidate its spelling results.
       editor.view.dispatch(editor.state.tr.addMark(ranges[0].from, ranges[0].to, editor.schema.marks.code.create()))
+      await waitForCheck(editor)
       expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(499)
       editor.commands.undo()
+      await waitForCheck(editor)
       expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(500)
 
       isWordIgnored.mockImplementation(() => true)
       refreshSpellcheckDecorations(editor, 'en')
+      await waitForCheck(editor)
       expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(0)
       isWordIgnored.mockImplementation(() => false)
       refreshSpellcheckDecorations(editor, 'en')
+      await waitForCheck(editor)
       expect(getSpellcheckState(editor.state).decorations.find()).toHaveLength(500)
     } finally {
       editor.destroy()
@@ -167,15 +178,18 @@ describe('SpellcheckExtension', () => {
       isWordIgnored.mockClear()
       const betaStart = editor.state.doc.child(0).nodeSize
       editor.view.dispatch(editor.state.tr.insertText('errr ', betaStart + 6))
+      await waitForCheck(editor)
       expect(decoratedTexts()).toEqual(['errr', 'wrld', 'wrld', 'wrld'])
       // Only the edited block was rescanned: beta, errr, wrld.
       expect(isWordIgnored).toHaveBeenCalledTimes(3)
 
       editor.view.dispatch(editor.state.tr.delete(betaStart + 6, betaStart + 11))
+      await waitForCheck(editor)
       expect(decoratedTexts()).toEqual(['wrld', 'wrld', 'wrld'])
 
       // Splitting a block keeps decorations correct on both sides.
       editor.view.dispatch(editor.state.tr.split(1 + 'alpha '.length))
+      await waitForCheck(editor)
       expect(decoratedTexts()).toEqual(['wrld', 'wrld', 'wrld'])
     } finally {
       editor.destroy()

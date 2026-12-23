@@ -131,6 +131,48 @@ describe('useAppWorkspaceController', () => {
     ])
   })
 
+  it('opens before the scan completes and shares its result with callers waiting for files', async () => {
+    const { controller, listWorkspaceFiles } = createController()
+    const files = deferred<string[]>()
+    listWorkspaceFiles.mockReturnValueOnce(files.promise)
+    expect(await controller.loadWorkingFolder('/vault')).toBe('/vault')
+    expect(controller.loadingAllFiles.value).toBe(true)
+    const ready = controller.loadAllFiles()
+    controller.upsertWorkspaceFilePath('/vault/new.md')
+    controller.removeWorkspaceFilePath('/vault/deleted.md')
+    controller.replaceWorkspaceFilePath('/vault/old', '/vault/renamed')
+    files.resolve(['/vault/old/a.md', '/vault/deleted.md'])
+    await ready
+    expect(listWorkspaceFiles).toHaveBeenCalledOnce()
+    expect(controller.loadingAllFiles.value).toBe(false)
+    expect(controller.allWorkspaceFiles.value).toEqual(['/vault/new.md', '/vault/renamed/a.md'])
+  })
+
+  it('discards late results and errors after switching roots, closing or reopening the same root', async () => {
+    const { controller, listWorkspaceFiles, errorMessage } = createController()
+    const first = deferred<string[]>()
+    const second = deferred<string[]>()
+    const third = deferred<string[]>()
+    listWorkspaceFiles.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+    await controller.loadWorkingFolder('/vault')
+    const old = controller.loadAllFiles()
+    await controller.loadWorkingFolder('/next')
+    const other = controller.loadAllFiles()
+    await controller.loadWorkingFolder('/vault')
+    const latest = controller.loadAllFiles()
+    first.resolve(['/vault/obsolete.md'])
+    second.reject(new Error('stale'))
+    await Promise.all([old, other])
+    expect(controller.allWorkspaceFiles.value).toEqual([])
+    expect(controller.loadingAllFiles.value).toBe(true)
+    expect(errorMessage.value).toBe('')
+    await controller.closeWorkspace()
+    third.resolve(['/vault/closed.md'])
+    await latest
+    expect(controller.allWorkspaceFiles.value).toEqual([])
+    expect(controller.loadingAllFiles.value).toBe(false)
+  })
+
   it('reports a user-safe error when the file listing fails', async () => {
     const { controller, listWorkspaceFiles, errorMessage } = createController()
     listWorkspaceFiles.mockRejectedValueOnce(new Error('io failed'))

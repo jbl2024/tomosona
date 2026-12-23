@@ -3,14 +3,16 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import nspell from 'nspell'
+import type nspell from 'nspell'
+import { requestSpellcheck } from './spellcheckClient'
+import { isSpellcheckWordKnown } from './spellcheckWords'
 import { resolveSpellcheckLanguage, type SpellcheckLanguage } from '../../../lib/spellcheck'
 
 /**
  * ProseMirror spellcheck decorations for the editor body.
  *
  * Boundary:
- * - Owns token scanning, dictionary loading, and decoration generation.
+ * - Owns incremental token scanning and decoration updates. Dictionary work is asynchronous.
  * - Does not decide note language; callers inject the language resolver.
  */
 type Spellchecker = ReturnType<typeof nspell>
@@ -24,13 +26,13 @@ type SpellcheckScanOptions = {
 type SpellcheckPluginState = {
   language: SpellcheckLanguage
   decorations: DecorationSet
+  enabled: boolean
+  pending: 'all' | SpellcheckDecorationRange[] | null
 }
 
-type SpellcheckRefreshMeta = {
-  type: 'refresh'
-  language?: SpellcheckLanguage
-  enabled?: boolean
-}
+type SpellcheckMeta =
+  | { type: 'refresh'; language: SpellcheckLanguage }
+  | { type: 'checked'; decorations: DecorationSet }
 
 export type SpellcheckDecorationRange = {
   from: number
@@ -263,55 +265,6 @@ export function rankSpellcheckSuggestions(
     })
 }
 
-const spellcheckerCache = new Map<SpellcheckLanguage, Spellchecker>()
-// In-flight loads are shared so a deferred warmup and a first editor open never
-// parse the same dictionary twice.
-const spellcheckerPending = new Map<SpellcheckLanguage, Promise<Spellchecker>>()
-const spellcheckerLoaders: Record<SpellcheckLanguage, () => Promise<Spellchecker>> = {
-  en: loadEnglishSpellchecker,
-  fr: loadFrenchSpellchecker
-}
-
-// Dictionary files are fetched as separate assets on first use: embedding them
-// as raw strings put ~2 MB of dictionary text into the main bundle and pushed
-// its parse cost onto the startup critical path.
-async function loadEnglishSpellchecker() {
-  const [{ default: aff }, { default: dic }] = await Promise.all([
-    import('../../../../../../node_modules/dictionary-en/index.aff?raw'),
-    import('../../../../../../node_modules/dictionary-en/index.dic?raw')
-  ])
-  return nspell({ aff, dic })
-}
-
-async function loadFrenchSpellchecker() {
-  const [{ default: aff }, { default: dic }] = await Promise.all([
-    import('../../../../../../node_modules/dictionary-fr/index.aff?raw'),
-    import('../../../../../../node_modules/dictionary-fr/index.dic?raw')
-  ])
-  return nspell({ aff, dic })
-}
-
-function getSpellchecker(language: SpellcheckLanguage): Spellchecker | null {
-  return spellcheckerCache.get(language) ?? null
-}
-
-async function ensureSpellchecker(language: SpellcheckLanguage): Promise<Spellchecker> {
-  const cached = getSpellchecker(language)
-  if (cached) return cached
-
-  const pending = spellcheckerPending.get(language)
-  if (pending) return pending
-
-  const loader = spellcheckerLoaders[language]
-  const loading = loader().then((spellchecker) => {
-    spellcheckerCache.set(language, spellchecker)
-    spellcheckerPending.delete(language)
-    return spellchecker
-  })
-  spellcheckerPending.set(language, loading)
-  return loading
-}
-
 function isCodeTextNode(node: ProseMirrorNode): boolean {
   return node.marks.some((mark) => SPELLCHECK_CODE_MARK_NAMES.has(mark.type.name) || Boolean(mark.type.spec.code))
 }
@@ -328,55 +281,20 @@ function createSpellcheckInlineDecoration(from: number, to: number): Decoration 
   })
 }
 
-function collectSpellcheckDecorations(
-  doc: ProseMirrorNode,
-  language: SpellcheckLanguage,
-  spellchecker: Spellchecker,
-  options?: SpellcheckScanOptions
-): DecorationSet {
-  const decorations = collectSpellcheckDecorationRanges(doc, language, spellchecker, options).map((range) =>
-    createSpellcheckInlineDecoration(range.from, range.to)
-  )
-
-  return DecorationSet.create(doc, decorations)
-}
-
-/**
- * Collects block-relative misspelled ranges for a single textblock.
- *
- * Reuses the per-block cache when the node is unchanged; otherwise scans and
- * stores block-relative ranges so later transactions can reuse them.
- */
-function collectSpellcheckTextblockRanges(
+function visitWords(
   node: ProseMirrorNode,
-  language: SpellcheckLanguage,
-  spellchecker: Spellchecker,
-  options?: SpellcheckScanOptions
-): SpellcheckDecorationRange[] {
-  const cached = options?.textblockCache?.get(node)
-  if (cached) return cached
-
-  const blockRanges: SpellcheckDecorationRange[] = []
+  options: SpellcheckScanOptions | undefined,
+  visit: (word: string, from: number) => void
+) {
   node.descendants((child, childPos) => {
     if (!child.isText || !child.text || isCodeTextNode(child)) return true
-
-    const basePos = childPos + 1
-    let match: RegExpExecArray | null
-    SPELLCHECK_TOKEN_RE.lastIndex = 0
-    while ((match = SPELLCHECK_TOKEN_RE.exec(child.text)) !== null) {
-      const token = match[0]
-      if (!isSpellcheckWordIgnored(token, options) && !isSpellcheckWordKnown(spellchecker, token, language)) {
-        const from = basePos + match.index
-        const to = from + token.length
-        blockRanges.push({ from, to })
+    for (const match of child.text.matchAll(SPELLCHECK_TOKEN_RE)) {
+      if (!options?.isWordIgnored?.(normalizeSpellcheckToken(match[0]))) {
+        visit(match[0], childPos + 1 + match.index)
       }
     }
-
     return true
   })
-
-  options?.textblockCache?.set(node, blockRanges)
-  return blockRanges
 }
 
 /**
@@ -398,7 +316,15 @@ export function collectSpellcheckDecorationRanges(
     if (!node.isTextblock) return true
     if (isIgnoredTextblock(node)) return false
 
-    for (const range of collectSpellcheckTextblockRanges(node, language, spellchecker, options)) {
+    let local = options?.textblockCache?.get(node)
+    if (!local) {
+      local = []
+      visitWords(node, options, (word, from) => {
+        if (!isSpellcheckWordKnown(spellchecker, word, language)) local!.push({ from, to: from + word.length })
+      })
+      options?.textblockCache?.set(node, local)
+    }
+    for (const range of local) {
       ranges.push({ from: pos + range.from, to: pos + range.to })
     }
     return false
@@ -460,108 +386,64 @@ function collectChangedTextblocks(
   return blocks
 }
 
-/**
- * Updates decorations incrementally after a document change.
- *
- * Unchanged textblocks keep their mapped decorations; only textblocks
- * intersecting the transaction's changed ranges are removed and rescanned.
- * Full scans stay reserved for plugin init and explicit refresh metas.
- */
+// Keep unresolved edits in final-document coordinates until a worker result
+// is accepted. A selection-only transaction leaves the request valid.
 function updateSpellcheckState(
-  pluginState: SpellcheckPluginState,
+  previous: SpellcheckPluginState,
   tr: Transaction,
-  doc: ProseMirrorNode,
   language: SpellcheckLanguage,
-  enabled: boolean,
-  options?: SpellcheckScanOptions
+  enabled: boolean
 ): SpellcheckPluginState {
-  if (!enabled) {
-    return { language, decorations: DecorationSet.empty }
+  const meta = tr.getMeta(SPELLCHECK_REFRESH_KEY) as SpellcheckMeta | undefined
+  if (meta?.type === 'refresh' || previous.enabled !== enabled || previous.language !== language) {
+    return initialState(meta?.type === 'refresh' ? meta.language : language, enabled)
   }
-  if (language !== pluginState.language) {
-    return buildSpellcheckState(doc, language, true, options)
+  if (meta?.type === 'checked') return { ...previous, decorations: meta.decorations, pending: null }
+  if (!enabled || !tr.docChanged) return previous
+  const decorations = previous.decorations.map(tr.mapping, tr.doc)
+  if (previous.pending === 'all') return { ...previous, decorations }
+  const pending = collectTransactionChangedRanges(tr)
+  for (const range of previous.pending ?? []) {
+    pending.push({ from: tr.mapping.map(range.from, -1), to: tr.mapping.map(range.to, 1) })
   }
-  const spellchecker = getSpellchecker(language)
-  if (!spellchecker) {
-    return { language, decorations: DecorationSet.empty }
-  }
+  return { ...previous, decorations, pending: pending.length ? pending : null }
+}
 
-  const mapped = pluginState.decorations.map(tr.mapping, doc)
-  const changedRanges = collectTransactionChangedRanges(tr)
-  if (!changedRanges.length) {
-    return { language, decorations: mapped }
-  }
+function initialState(language: SpellcheckLanguage, enabled: boolean): SpellcheckPluginState {
+  return { language, enabled, decorations: DecorationSet.empty, pending: enabled ? 'all' : null }
+}
 
+async function checkPending(
+  doc: ProseMirrorNode,
+  state: SpellcheckPluginState,
+  options: SpellcheckScanOptions
+): Promise<DecorationSet> {
+  const blocks = collectChangedTextblocks(doc, state.pending === 'all'
+    ? [{ from: 0, to: doc.content.size }]
+    : state.pending ?? [])
+  const words = new Map<string, number[]>()
   const removed: Decoration[] = []
-  const added: Decoration[] = []
-  for (const block of collectChangedTextblocks(doc, changedRanges)) {
-    // Decorations never cross textblock boundaries; the content range avoids
-    // removing a neighbor block's decoration that ends at this block's start.
-    for (const decoration of mapped.find(block.pos + 1, block.pos + block.node.nodeSize - 1)) {
+  for (const { pos, node } of blocks) {
+    for (const decoration of state.decorations.find(pos + 1, pos + node.nodeSize - 1)) {
       removed.push(decoration)
     }
-    if (isIgnoredTextblock(block.node)) continue
-    for (const range of collectSpellcheckTextblockRanges(block.node, language, spellchecker, options)) {
-      added.push(
-        createSpellcheckInlineDecoration(block.pos + range.from, block.pos + range.to)
-      )
-    }
+    if (isIgnoredTextblock(node)) continue
+    visitWords(node, options, (word, offset) => {
+      const starts = words.get(word)
+      if (starts) starts.push(pos + offset)
+      else words.set(word, [pos + offset])
+    })
   }
-  // Loading/pasting many blocks should update the decoration tree once, rather
-  // than copy its growing structure for each misspelled word.
-  return { language, decorations: mapped.remove(removed).add(doc, added) }
-}
-
-function isSpellcheckWordIgnored(
-  token: string,
-  options?: SpellcheckScanOptions
-): boolean {
-  const normalized = normalizeSpellcheckToken(token)
-  if (!normalized) return false
-  return Boolean(options?.isWordIgnored?.(normalized) ?? false)
-}
-
-function isSpellcheckWordKnown(spellchecker: Spellchecker, token: string, language: SpellcheckLanguage): boolean {
-  if (spellchecker.correct(token)) return true
-
-  if (language === 'fr' && token.includes("'")) {
-    const parts = token.split(/['’]/g).filter(Boolean)
-    if (parts.length >= 2) {
-      const trailing = parts[parts.length - 1]
-      if (trailing && spellchecker.correct(trailing)) {
-        return true
+  const added: Decoration[] = []
+  if (words.size) {
+    const misspelled = await requestSpellcheck({ type: 'check', language: state.language, words: [...words.keys()] })
+    for (const word of misspelled) {
+      for (const from of words.get(word) ?? []) {
+        added.push(createSpellcheckInlineDecoration(from, from + word.length))
       }
     }
   }
-
-  if (token.includes('-')) {
-    const parts = token.split('-').filter(Boolean)
-    if (parts.length > 1 && parts.every((part) => spellchecker.correct(part))) {
-      return true
-    }
-  }
-
-  return false
-}
-
-function buildSpellcheckState(
-  doc: ProseMirrorNode,
-  language: SpellcheckLanguage,
-  enabled: boolean,
-  options?: SpellcheckScanOptions
-): SpellcheckPluginState {
-  if (!enabled) {
-    return {
-      language,
-      decorations: DecorationSet.empty
-    }
-  }
-  const spellchecker = getSpellchecker(language)
-  const decorations = spellchecker ? collectSpellcheckDecorations(doc, language, spellchecker, options) : DecorationSet.empty
-  return {
-    language,
-    decorations
-  }
+  return state.decorations.remove(removed).add(doc, added)
 }
 
 /**
@@ -609,98 +491,48 @@ export function getSpellcheckWordHitAtRange(editorState: EditorState, from: numb
  * Returns ranked suggestions for a misspelled word using the cached dictionary.
  */
 export async function getSpellcheckSuggestions(language: SpellcheckLanguage, word: string): Promise<string[]> {
-  const spellchecker = await ensureSpellchecker(language)
-  return Array.from(new Set(spellchecker.suggest(word))).slice(0, 8)
-}
-
-/**
- * Warms both bundled dictionaries so the first editor open does not pay the
- * nspell construction cost on the critical path.
- */
-export async function warmupSpellcheckDictionaries(): Promise<void> {
-  await Promise.allSettled([ensureSpellchecker('en'), ensureSpellchecker('fr')])
-}
-
-function requestSpellcheckerRefresh(
-  view: { dispatch: (transaction: Transaction) => void; state: EditorState; isDestroyed?: boolean },
-  language: SpellcheckLanguage,
-  getLanguage: () => SpellcheckLanguage,
-  getEnabled: () => boolean
-) {
-  if (!getEnabled()) return
-  void ensureSpellchecker(language)
-    .then(() => {
-      if (view.isDestroyed) return
-      if (getLanguage() !== language) return
-      view.dispatch(view.state.tr.setMeta(SPELLCHECK_REFRESH_KEY, { type: 'refresh', language, enabled: true } satisfies SpellcheckRefreshMeta))
-    })
-    .catch((err: unknown) => {
-      console.error('[spellcheck] failed to load dictionary', err)
-    })
+  return requestSpellcheck({ type: 'suggest', language, word })
 }
 
 export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>({
   name: 'spellcheck',
 
   addProseMirrorPlugins() {
-    const getLanguage = this.options.getLanguage
+    const { getLanguage, isWordIgnored } = this.options
     const getEnabled = this.options.isEnabled ?? (() => true)
-    const isWordIgnored = this.options.isWordIgnored
-    // Per-editor cache: refreshes also cover dictionary and ignored-word changes.
-    let textblockCache = new WeakMap<ProseMirrorNode, SpellcheckDecorationRange[]>()
-
     return [
       new Plugin<SpellcheckPluginState>({
         key: SPELLCHECK_REFRESH_KEY,
         state: {
-          init: (_, state) => {
-            const language = getLanguage()
-            return buildSpellcheckState(state.doc, language, getEnabled(), { isWordIgnored, textblockCache })
-          },
-          apply(tr, pluginState, _oldState, newState) {
-            const meta = tr.getMeta(SPELLCHECK_REFRESH_KEY) as SpellcheckRefreshMeta | undefined
-            const language = meta?.language ?? pluginState.language
-            const enabled = meta?.enabled ?? getEnabled()
-
-            if (meta?.type === 'refresh') {
-              textblockCache = new WeakMap()
-              return buildSpellcheckState(newState.doc, language, enabled, { isWordIgnored, textblockCache })
-            }
-
-            if (tr.docChanged) {
-              // Map existing decorations and rescan only the changed blocks;
-              // rebuilding the whole set per keystroke does not scale to long documents.
-              return updateSpellcheckState(pluginState, tr, newState.doc, language, enabled, { isWordIgnored, textblockCache })
-            }
-
-            return pluginState
-          }
+          init: () => initialState(getLanguage(), getEnabled()),
+          apply: (tr, previous) => updateSpellcheckState(previous, tr, getLanguage(), getEnabled())
         },
         view(view) {
-          let requestedLanguage: SpellcheckLanguage | null = null
-          let requestedEnabled: boolean | null = null
-
-          const ensureLanguage = () => {
-            const language = getLanguage()
-            const enabled = getEnabled()
-            if (!enabled) {
-              requestedLanguage = language
-              requestedEnabled = false
-              return
-            }
-            if (requestedLanguage === language && requestedEnabled === enabled) return
-            requestedLanguage = language
-            requestedEnabled = enabled
-            requestSpellcheckerRefresh(view, language, getLanguage, getEnabled)
+          let destroyed = false
+          let running = false
+          const schedule = () => {
+            if (destroyed || running || !getSpellcheckState(view.state).pending) return
+            running = true
+            // Coalesce synchronous edits and never dispatch during a view update.
+            void Promise.resolve().then(async () => {
+              if (destroyed) return
+              const state = getSpellcheckState(view.state)
+              try {
+                if (!state.pending) return
+                const decorations = await checkPending(view.state.doc, state, { isWordIgnored })
+                if (destroyed || view.isDestroyed || getSpellcheckState(view.state) !== state) return
+                if (!getEnabled() || getLanguage() !== state.language) return
+                view.dispatch(view.state.tr.setMeta(SPELLCHECK_REFRESH_KEY, { type: 'checked', decorations }))
+              } catch (error) {
+                console.error('[spellcheck] could not check words', error)
+              } finally {
+                running = false
+                if (!destroyed && !view.isDestroyed && getSpellcheckState(view.state) !== state) schedule()
+              }
+            })
           }
-
-          ensureLanguage()
-
-          return {
-            update() {
-              ensureLanguage()
-            }
-          }
+          schedule()
+          return { update: schedule, destroy() { destroyed = true } }
         },
         props: {
           decorations(state) {
@@ -713,14 +545,11 @@ export const SpellcheckExtension = Extension.create<SpellcheckExtensionOptions>(
 })
 
 export function getSpellcheckState(editorState: EditorState): SpellcheckPluginState {
-  return SPELLCHECK_REFRESH_KEY.getState(editorState) ?? {
-    language: resolveSpellcheckLanguage(),
-    decorations: DecorationSet.empty
-  }
+  return SPELLCHECK_REFRESH_KEY.getState(editorState) ?? initialState(resolveSpellcheckLanguage(), false)
 }
 
 /**
- * Triggers a synchronous refresh transaction for an already mounted editor.
+ * Invalidates previous results and schedules a fresh check for a mounted editor.
  */
 export function refreshSpellcheckDecorations(editor: Editor, language: SpellcheckLanguage) {
   editor.view.dispatch(editor.state.tr.setMeta(SPELLCHECK_REFRESH_KEY, { type: 'refresh', language }))

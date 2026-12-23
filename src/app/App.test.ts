@@ -14,12 +14,6 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('../domains/editor/lib/tiptap/extensions/Spellcheck', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../domains/editor/lib/tiptap/extensions/Spellcheck')>()
-  // Dictionary parsing is background editor work, outside the shell wiring tested here.
-  return { ...actual, warmupSpellcheckDictionaries: vi.fn().mockResolvedValue(undefined) }
-})
-
 // Stub factory must be hoisted too, since vi.mock factories run at import time.
 const { stub } = vi.hoisted(() => ({
   stub: (name: string) => defineComponent({

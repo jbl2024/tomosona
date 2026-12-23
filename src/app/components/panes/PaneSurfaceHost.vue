@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import EditorView from '../../../domains/editor/components/EditorView.vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import FileInspectorPaneSurface from './FileInspectorPaneSurface.vue'
 import LockedPageSurface from './LockedPageSurface.vue'
 import { useInlinePageUnlock } from '../../composables/useInlinePageUnlock'
@@ -129,6 +128,48 @@ watch([activeNotePath, () => pageUnlock.state.value], () => {
 })
 
 const editorSurfaceRef = ref<EditorSurfaceExposed | null>(null)
+// Start the chunk alongside the lock check, but only when a document is requested.
+// Keep the existing editor mounted across tab changes and protected-page reads.
+const EditorView = shallowRef<typeof import('../../../domains/editor/components/EditorView.vue')['default']>()
+const editorLoadFailed = ref(false)
+let loadingEditor: Promise<void> | null = null
+
+function loadEditor() {
+  if (loadingEditor) return loadingEditor
+  editorLoadFailed.value = false
+  loadingEditor = import('../../../domains/editor/components/EditorView.vue')
+    .then(async (module) => {
+      EditorView.value = module.default
+      await nextTick()
+    })
+    .catch(() => {
+      loadingEditor = null
+      editorLoadFailed.value = true
+    })
+  return loadingEditor
+}
+
+watch(activeNotePath, (path) => {
+  if (path && !EditorView.value) void loadEditor()
+}, { immediate: true })
+
+async function afterMount<T>(run: (editor: EditorSurfaceExposed) => T, fallback: T) {
+  const path = activeNotePath.value
+  if (!path) return fallback
+  if (!editorSurfaceRef.value) await loadingEditor
+  if (activeNotePath.value !== path) return fallback
+  return withEditor(run, fallback)
+}
+
+function focusEditor() {
+  if (editorSurfaceRef.value) return editorSurfaceRef.value.focusEditor()
+  const path = activeNotePath.value
+  if (!path) return
+  void loadingEditor?.then(() => {
+    if (path === activeNotePath.value && props.isActivePane !== false) editorSurfaceRef.value?.focusEditor()
+  })
+}
+
 const activeInspectorTab = computed(() => props.activeTab?.type === 'file-inspector' ? props.activeTab : null)
 const activeInspectorPath = computed(() => activeInspectorTab.value?.path ?? '')
 const openActiveInspectorExternally = () => {
@@ -148,13 +189,13 @@ defineExpose<EditorSurfaceExposed>({
   applyWorkspaceFsChanges: async (changes: WorkspaceFsChange[]) => { await editorSurfaceRef.value?.applyWorkspaceFsChanges(changes) },
   // Focus is not gated on `pageReady`: the editor surface queues the request
   // while the note is still loading and replays it once the content is committed.
-  focusEditor: () => editorSurfaceRef.value?.focusEditor(),
-  openNoteHistory: async () => await withEditor((editor) => editor.openNoteHistory(), Promise.resolve()),
+  focusEditor,
+  openNoteHistory: async () => await afterMount((editor) => editor.openNoteHistory(), Promise.resolve()),
   isSourceSurface: () => withEditor((editor) => editor.isSourceSurface(), false),
-  setMarkdownSourceSurfaceEnabled: async (enabled: boolean) => await withEditor((editor) => editor.setMarkdownSourceSurfaceEnabled(enabled), Promise.resolve()),
-  revealSnippet: async (snippet: string) => await withEditor((editor) => editor.revealSnippet(snippet), Promise.resolve()),
-  revealOutlineHeading: async (index: number) => await withEditor((editor) => editor.revealOutlineHeading(index), Promise.resolve()),
-  revealAnchor: async (anchor: WikilinkAnchor) => await withEditor((editor) => editor.revealAnchor(anchor), Promise.resolve(false)),
+  setMarkdownSourceSurfaceEnabled: async (enabled: boolean) => await afterMount((editor) => editor.setMarkdownSourceSurfaceEnabled(enabled), Promise.resolve()),
+  revealSnippet: async (snippet: string) => await afterMount((editor) => editor.revealSnippet(snippet), Promise.resolve()),
+  revealOutlineHeading: async (index: number) => await afterMount((editor) => editor.revealOutlineHeading(index), Promise.resolve()),
+  revealAnchor: async (anchor: WikilinkAnchor) => await afterMount((editor) => editor.revealAnchor(anchor), Promise.resolve(false)),
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => withEditor((editor) => editor.navigateSignal(kind, direction), undefined),
   getSelectionText: () => withEditor((editor) => editor.getSelectionText(), ''),
   getSelectionMarkdown: () => withEditor((editor) => editor.getSelectionMarkdown(), ''),
@@ -174,7 +215,7 @@ defineExpose<EditorSurfaceExposed>({
 
 <template>
   <EditorView
-    v-if="activeTab?.type === 'document'"
+    v-if="activeTab?.type === 'document' && EditorView"
     v-show="pageReady"
     ref="editorSurfaceRef"
     :path="activeTab.path"
@@ -213,8 +254,9 @@ defineExpose<EditorSurfaceExposed>({
     :pending="pageUnlock.pending.value"
     @submit="pageUnlock.submit"
   />
-  <div v-else-if="activeTab?.type === 'document' && !pageReady" class="surface-placeholder" role="status">
+  <div v-else-if="activeTab?.type === 'document' && (!pageReady || !EditorView)" class="surface-placeholder" role="status">
     <template v-if="pageUnlock.state.value === 'error'">{{ pageUnlock.error.value }} <button type="button" @click="pageUnlock.refresh">Retry</button></template>
+    <template v-else-if="editorLoadFailed">Could not load editor. <button type="button" @click="loadEditor">Retry</button></template>
     <template v-else>Loading note…</template>
   </div>
 

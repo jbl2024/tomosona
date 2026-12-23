@@ -254,15 +254,20 @@ fn collect_files_recursive(
 /// Applies the same skip rules as `list_children` (internal dirs, dotfiles,
 /// ignore files), so the frontend gets the full file list in a single IPC.
 #[tauri::command]
-pub fn list_workspace_files() -> Result<Vec<String>> {
-    let root_canonical = active_workspace_root()?;
+pub async fn list_workspace_files() -> Result<Vec<String>> {
+    let root = active_workspace_root()?;
+    tauri::async_runtime::spawn_blocking(move || list_workspace_files_sync(&root))
+        .await
+        .map_err(|_| AppError::OperationFailed)?
+}
+
+fn list_workspace_files_sync(root: &Path) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    let matcher = build_ignore_matcher(&root_canonical);
-    collect_files_recursive(&root_canonical, &root_canonical, &mut out, matcher.as_ref())?;
+    let matcher = build_ignore_matcher(root);
+    collect_files_recursive(root, root, &mut out, matcher.as_ref())?;
     out.sort_by_key(|path| path.to_ascii_lowercase());
     Ok(out)
 }
-
 
 #[tauri::command]
 pub fn list_children(dir_path: String) -> Result<Vec<TreeNode>> {
@@ -274,11 +279,17 @@ pub fn list_children(dir_path: String) -> Result<Vec<TreeNode>> {
 }
 
 #[tauri::command]
-pub fn list_markdown_files() -> Result<Vec<String>> {
-    let root_canonical = active_workspace_root()?;
+pub async fn list_markdown_files() -> Result<Vec<String>> {
+    let root = active_workspace_root()?;
+    tauri::async_runtime::spawn_blocking(move || list_markdown_files_sync(&root))
+        .await
+        .map_err(|_| AppError::OperationFailed)?
+}
+
+fn list_markdown_files_sync(root: &Path) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    let matcher = build_ignore_matcher(&root_canonical);
-    collect_markdown_files_recursive(&root_canonical, &root_canonical, &mut out, matcher.as_ref())?;
+    let matcher = build_ignore_matcher(root);
+    collect_markdown_files_recursive(root, root, &mut out, matcher.as_ref())?;
     out.sort_by_key(|path| path.to_ascii_lowercase());
     Ok(out)
 }
@@ -367,7 +378,10 @@ mod tests {
         fs::create_dir_all(root.join(".tomosona")).expect("internal dir");
         fs::write(root.join(".tomosona").join("hidden.md"), "x").expect("write hidden");
 
-        let files = list_markdown_files().expect("list markdown");
+        let all = list_workspace_files_sync(root).expect("list workspace");
+        assert_eq!(all.len(), 3);
+        assert!(all.contains(&nested.join("c.txt").to_string_lossy().to_string()));
+        let files = list_markdown_files_sync(root).expect("list markdown");
         assert_eq!(
             files,
             vec!["a.md".to_string(), "docs/b.markdown".to_string()]
@@ -390,7 +404,7 @@ mod tests {
         fs::write(nested.join("skip.md"), "x").expect("write skip");
         fs::write(root.join("private").join("secret.md"), "x").expect("write secret");
 
-        let files = list_markdown_files().expect("list markdown");
+        let files = list_markdown_files_sync(root).expect("list markdown");
         assert_eq!(files, vec!["a.md".to_string(), "docs/ok.md".to_string()]);
         fs::remove_dir_all(dir).expect("cleanup");
     }
