@@ -35,4 +35,5 @@ export type BlockMenuActionItem = {
   label: string
   turnIntoType?: TurnIntoType
   disabled?: boolean
+  active?: boolean
 }

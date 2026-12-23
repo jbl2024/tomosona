@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { basicSetup } from 'codemirror'
 import { EditorState } from '@codemirror/state'
 import * as viewModule from '@codemirror/view'
@@ -14,6 +14,15 @@ describe('resolveSourceCursorExtensions', () => {
   it('draws a themed cursor for block and underline styles', () => {
     expect(resolveSourceCursorExtensions(viewModule, 'block', true).length).toBeGreaterThan(0)
     expect(resolveSourceCursorExtensions(viewModule, 'underline', true).length).toBeGreaterThan(0)
+  })
+
+  it('uses an exact 4 px width for the thick bar', () => {
+    const theme = vi.spyOn(viewModule.EditorView, 'theme')
+    resolveSourceCursorExtensions(viewModule, 'thick-bar', false)
+    expect(theme).toHaveBeenLastCalledWith(expect.objectContaining({
+      '.cm-cursor': expect.objectContaining({ width: '4px', borderLeft: 'none' })
+    }))
+    theme.mockRestore()
   })
 
   it('slows the blink cycle to 2.4s while blinking is enabled', () => {

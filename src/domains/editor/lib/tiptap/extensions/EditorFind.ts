@@ -1,7 +1,8 @@
 import { Extension, type Editor } from '@tiptap/vue-3'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { singleTextblockEdit } from './singleTextblockEdit'
 
 export type EditorFindMatch = {
   from: number
@@ -84,48 +85,44 @@ function findMatchesInText(
   return matches
 }
 
+function blockRelativeMatches(
+  node: ProseMirrorNode,
+  query: string,
+  options: { caseSensitive: boolean; wholeWord: boolean },
+  cache: MatchCache
+): EditorFindMatch[] {
+  let local = cache.get(node)
+  if (!local) {
+    const positionMap: number[] = []
+    node.descendants((child, childPos) => {
+      if (!child.isText) return true
+      const text = child.text ?? ''
+      for (let index = 0; index < text.length; index += 1) {
+        positionMap.push(childPos + 1 + index)
+      }
+      return true
+    })
+    local = findMatchesInText(node.textContent, positionMap, query, options)
+    cache.set(node, local)
+  }
+  return local
+}
+
 function collectTextblockMatches(
   doc: ProseMirrorNode,
   query: string,
   options: { caseSensitive: boolean; wholeWord: boolean },
   cache: MatchCache
 ): EditorFindMatch[] {
-  const trimmedQuery = query.trim()
-  if (!trimmedQuery) return []
-
+  if (!query) return []
   const matches: EditorFindMatch[] = []
-
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true
-
-    const cached = cache.get(node)
-    if (cached) {
-      for (const match of cached) matches.push({ from: pos + match.from, to: pos + match.to })
-      return false
+    for (const match of blockRelativeMatches(node, query, options, cache)) {
+      matches.push({ from: pos + match.from, to: pos + match.to })
     }
-    const blockText = node.textContent
-    if (!blockText) {
-      cache.set(node, [])
-      return false
-    }
-
-    const positionMap: number[] = []
-    node.descendants((child, childPos) => {
-      if (!child.isText) return true
-      const text = child.text ?? ''
-      const start = childPos + 1
-      for (let index = 0; index < text.length; index += 1) {
-        positionMap.push(start + index)
-      }
-      return true
-    })
-
-    const localMatches = findMatchesInText(blockText, positionMap, trimmedQuery, options)
-    cache.set(node, localMatches)
-    for (const match of localMatches) matches.push({ from: pos + match.from, to: pos + match.to })
     return false
   })
-
   return matches
 }
 
@@ -167,6 +164,50 @@ function buildState(
     activeIndex,
     decorations: DecorationSet.create(doc, buildDecorations(matches, activeIndex))
   }
+}
+
+// A closed edit inside one block leaves earlier matches intact and shifts
+// every later match by the same amount, even inside a list or a table.
+function updateSearch(tr: Transaction, current: EditorFindPluginState, cache: MatchCache): EditorFindPluginState {
+  const edit = singleTextblockEdit(tr)
+  if (!edit) return buildState(tr.doc, current, cache)
+
+  const block = tr.doc.nodeAt(edit.pos)
+  if (!block?.isTextblock) return buildState(tr.doc, current, cache)
+  const local = blockRelativeMatches(block, current.query, current, cache).map((match) => ({
+    from: edit.pos + match.from, to: edit.pos + match.to
+  }))
+  const delta = edit.newEnd - edit.oldEnd
+  const previous = current.matches
+  let first = 0
+  while (first < previous.length && previous[first].from < edit.pos) first++
+  let after = first
+  while (after < previous.length && previous[after].from < edit.oldEnd) after++
+
+  const matches = previous.slice(0, first).concat(local)
+  for (let i = after; i < previous.length; i++) {
+    const match = previous[i]
+    matches.push(delta ? { from: match.from + delta, to: match.to + delta } : match)
+  }
+  const activeIndex = clampActiveIndex(current.activeIndex, matches.length)
+  // The active highlight follows its index. Adding or removing a match can
+  // move it outside the edited block, so rebuild the highlights in that case.
+  // If all results are local there is no decoration tree worth preserving.
+  if (matches.length !== previous.length || local.length === matches.length) {
+    return {
+      ...current,
+      matches,
+      activeIndex,
+      decorations: DecorationSet.create(tr.doc, buildDecorations(matches, activeIndex))
+    }
+  }
+
+  let decorations = current.decorations.map(tr.mapping, tr.doc)
+  if (local.length) {
+    decorations = decorations.remove(decorations.find(edit.pos + 1, edit.newEnd))
+      .add(tr.doc, buildDecorations(local, activeIndex - first))
+  }
+  return { ...current, matches, activeIndex, decorations }
 }
 
 function createEmptyState(doc: ProseMirrorNode): EditorFindPluginState {
@@ -219,7 +260,7 @@ export const EditorFindExtension = Extension.create({
             }
 
             if (tr.docChanged && pluginState.query) {
-              return buildState(newState.doc, pluginState, cache)
+              return updateSearch(tr, pluginState, cache)
             }
 
             if (tr.docChanged) {

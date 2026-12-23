@@ -59,6 +59,8 @@ const emit = defineEmits<{
 
 const inputRef = ref<HTMLInputElement | null>(null)
 const dropdownRef = ref<{ menuEl?: HTMLElement | null } | null>(null)
+const filtersOpen = ref(false)
+const matchCount = computed(() => props.groupedResults.reduce((total, group) => total + group.items.length, 0))
 const dropdownOpen = ref(false)
 const dropdownActiveIndex = ref(0)
 const propertyKeys = ref<string[]>([])
@@ -297,6 +299,7 @@ function onSuggestionSelect(item: SearchSuggestionItem) {
 }
 
 function applyQuickFilter(fragment: string) {
+  filtersOpen.value = false
   emit('update:query', buildQueryWithAppend(fragment))
   closeAutocomplete()
   void nextTick(() => {
@@ -306,6 +309,11 @@ function applyQuickFilter(fragment: string) {
 
 function onInputKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
+    if (dropdownOpen.value || filtersOpen.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      filtersOpen.value = false
+    }
     closeAutocomplete()
     return
   }
@@ -405,7 +413,8 @@ watch(
             data-search-input="true"
             :disabled="disabled"
             class="tool-input search-input"
-            placeholder="Search content (e.g. tags:dev has:deadline deadline>=2026-03-01)"
+            aria-label="Search workspace"
+            placeholder="Search workspace..."
             @focus="onInputFocus"
             @blur="onInputBlur"
             @input="onQueryInput"
@@ -428,39 +437,43 @@ watch(
       </template>
     </UiFilterableDropdown>
 
-    <div class="search-quick-filters">
-      <p class="search-quick-label">Quick filters</p>
+    <div class="search-quick-filters" role="group" aria-label="Quick filters" @keydown.esc.stop="filtersOpen = false">
       <button
-        v-for="filter in quickFilters"
+        v-for="filter in quickFilters.slice(0, 2)"
         :key="filter.fragment"
         type="button"
         class="search-quick-filter"
         :disabled="disabled"
         @click="applyQuickFilter(filter.fragment)"
-      >
-        {{ filter.label }}
+      >{{ filter.label }}</button>
+      <button type="button" class="search-mode-chip" :class="{ active: filtersOpen }"
+        :aria-expanded="filtersOpen" :disabled="disabled" @click="filtersOpen = !filtersOpen">
+        Filters {{ filtersOpen ? '▴' : '▾' }}
       </button>
+      <template v-if="filtersOpen">
+        <button v-for="filter in quickFilters.slice(2)" :key="filter.fragment"
+          type="button" class="search-quick-filter" :title="filter.description" :disabled="disabled"
+          @click="applyQuickFilter(filter.fragment)">{{ filter.label }}</button>
+      </template>
+      <template v-for="option in modeOptions" :key="option.mode">
+        <button v-if="filtersOpen || mode === option.mode" type="button"
+          class="search-mode-chip" :class="{ active: mode === option.mode }" :disabled="disabled"
+          :aria-pressed="mode === option.mode"
+          @click="emit('select-mode', mode === option.mode ? 'hybrid' : option.mode); filtersOpen = false">
+          {{ option.mode === 'lexical' ? 'Exact term' : option.label }}
+        </button>
+      </template>
     </div>
 
-    <div class="search-mode-controls">
-      <button
-        v-for="option in modeOptions"
-        :key="option.mode"
-        type="button"
-        class="search-mode-chip"
-        :class="{ active: mode === option.mode }"
-        :disabled="disabled"
-        @click="emit('select-mode', option.mode)"
-      >
-        {{ option.label }}
-      </button>
-    </div>
-    <p class="search-mode-hint">Hint: <code>lexical:</code> exact term</p>
-
-    <div class="results-list">
+    <div class="results-list" :aria-busy="searchLoading">
+      <p v-if="searchLoading" role="status" class="search-quick-label">Searching...</p>
+      <p v-else-if="hasSearched && groupedResults.length" role="status" class="search-quick-label">
+        {{ matchCount }} {{ matchCount === 1 ? 'match' : 'matches' }} in
+        {{ groupedResults.length }} {{ groupedResults.length === 1 ? 'file' : 'files' }}
+      </p>
       <div v-if="hasSearched && !searchLoading && !groupedResults.length" class="placeholder">No results</div>
-      <section v-for="group in groupedResults" :key="group.path" class="result-group">
-        <h3 class="result-file">{{ toRelativePath(group.path) }}</h3>
+      <details v-for="group in groupedResults" :key="group.path" open class="result-group">
+        <summary class="result-file">{{ toRelativePath(group.path) }} <span>{{ group.items.length }}</span></summary>
         <button
           v-for="item in group.items"
           :key="`${group.path}-${item.score}-${item.snippet}`"
@@ -475,7 +488,7 @@ watch(
             </template>
           </div>
         </button>
-      </section>
+      </details>
     </div>
   </div>
 </template>
@@ -519,13 +532,6 @@ watch(
   line-height: 1.4;
 }
 
-.search-mode-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .search-mode-chip {
   border: 1px solid var(--search-chip-border);
   border-radius: 999px;
@@ -545,17 +551,6 @@ watch(
 .search-mode-chip:disabled,
 .search-quick-filter:disabled {
   opacity: 0.5;
-}
-
-.search-mode-hint {
-  margin: -2px 0 0;
-  font-size: var(--font-size-xs);
-  color: var(--text-dim);
-}
-
-.search-mode-hint code {
-  font-family: var(--font-code);
-  font-size: inherit;
 }
 
 .search-autocomplete :deep(.ui-filterable-dropdown-menu) {
@@ -597,7 +592,11 @@ watch(
   margin-bottom: 12px;
 }
 
+.result-file span { font-family: var(--font-code); float: right; color: var(--text-dim); }
 .result-file {
+  cursor: pointer;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
   margin: 0 0 4px;
   font-size: var(--font-size-sm);
   color: var(--search-result-title);
@@ -612,10 +611,13 @@ watch(
   padding: 6px;
   margin-bottom: 6px;
   font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
   color: var(--text-main);
 }
 
 .result-snippet :deep(strong) {
   font-weight: 700;
+  background: color-mix(in srgb, var(--search-chip-active-text) 16%, transparent);
+  border-radius: 2px;
 }
 </style>

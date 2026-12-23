@@ -451,7 +451,16 @@ describe('EditorView interactions contract', () => {
     expect(handle).toBeTruthy()
     expect(handle?.style.left).not.toBe('')
     expect(handle?.style.top).not.toBe('')
-    expect(root.querySelector('.tomosona-block-structure-label')?.textContent).toBe('H1')
+    const format = root.querySelector<HTMLButtonElement>('.tomosona-block-structure-label')!
+    expect(format.textContent?.trim()).toBe('H1')
+    format.click()
+    await flushMicrotasks()
+    expect(root.querySelector('.block-format-palette.is-gutter')).toBeTruthy()
+    expect(root.querySelector('[data-action="turn_into:heading1"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(root.querySelector('.inline-format-toolbar')).toBeNull()
+    format.click()
+    await flushMicrotasks()
+    expect(root.querySelector('.block-format-palette')).toBeNull()
     expect(root.querySelector('button[aria-label="Insert below"]')).toBeTruthy()
     expect(root.querySelector('button[aria-label="Open block menu"]')).toBeTruthy()
 
@@ -620,7 +629,7 @@ describe('EditorView interactions contract', () => {
 
       const gutterToolbar = root.querySelector('.tomosona-block-gutter') as HTMLElement
       expect(gutterToolbar).toBeTruthy()
-      expect(root.querySelector('.tomosona-block-structure-label')).toBeFalsy()
+      expect(root.querySelector('.is-compact .tomosona-block-structure-label')).toBeTruthy()
       expect(chromeRuntime.toolbars.inlineFormatToolbar.formatToolbarLeft.value).toBeGreaterThanOrEqual(0)
       expect(chromeRuntime.toolbars.inlineFormatToolbar.formatToolbarLeft.value).toBeLessThanOrEqual(180)
       expect(Number.parseFloat(gutterToolbar.style.left)).toBeGreaterThanOrEqual(0)

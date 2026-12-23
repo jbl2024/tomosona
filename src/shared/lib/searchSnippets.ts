@@ -1,8 +1,19 @@
+/**
+ * One segment of a search snippet: a text fragment plus whether it was
+ * wrapped in `<b>` highlight markup by the index.
+ */
 export type SearchSnippetPart = {
   text: string
   highlighted: boolean
 }
 
+/**
+ * Splits an index search snippet into highlighted and plain parts.
+ *
+ * The index marks matches with `<b>...</b>` tags. This function tokenizes on
+ * those tags and returns an ordered list of `{ text, highlighted }` segments.
+ * Empty or nullish input yields a single empty unhighlighted part.
+ */
 export function parseSearchSnippet(snippet: string): SearchSnippetPart[] {
   const source = String(snippet ?? '')
   if (!source) return [{ text: '', highlighted: false }]

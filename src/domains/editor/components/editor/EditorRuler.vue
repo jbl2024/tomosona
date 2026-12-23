@@ -3,8 +3,9 @@
   mapping and pointer navigation, but leaves signal extraction in editorSignals.
 -->
 <script setup lang="ts">
+import type { Transaction } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/vue-3'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import {
   assignEditorSignalLanes,
   buildEditorSignalSummary,
@@ -17,10 +18,13 @@ import {
   type PositionedEditorSignal
 } from '../../lib/editorSignals'
 import {
+  EDITOR_FIND_PLUGIN_KEY,
   getEditorFindState,
   setEditorFindActiveMatch,
   stepEditorFindMatch
 } from '../../lib/tiptap/extensions/EditorFind'
+import { getSpellcheckState } from '../../lib/tiptap/extensions/Spellcheck'
+import { createEditorRulerGeometry } from './editorRulerGeometry'
 
 const props = defineProps<{
   editor: Editor | null
@@ -36,14 +40,20 @@ const emit = defineEmits<{
 
 type PositionedHeading = EditorHeadingRange & { topPercent: number }
 
-const headings = ref<PositionedHeading[]>([])
-const signals = ref<PositionedEditorSignal[]>([])
+const headings = shallowRef<PositionedHeading[]>([])
+const signals = shallowRef<PositionedEditorSignal[]>([])
 const scrollTop = ref(0)
 const scrollHeight = ref(1)
 const clientHeight = ref(1)
-let resizeObserver: ResizeObserver | null = null
-let boundEditor: Editor | null = null
-let boundScrollElement: HTMLElement | null = null
+let ranges: EditorSignalRange[] = []
+let rangesDirty = true
+let markerSources: ReturnType<typeof readMarkerSources> | null = null
+const geometry = createEditorRulerGeometry()
+const TYPING_IDLE_MS = 120
+const MAX_MARKER_DELAY_MS = 400
+let lastEditAt = -Infinity
+let lastPaintAt = -Infinity
+let typingTimer = 0
 let rebuildFrame = 0
 let dragPointerId: number | null = null
 let dragOffset = 0
@@ -61,46 +71,106 @@ function syncScrollMetrics() {
   clientHeight.value = Math.max(1, element.clientHeight)
 }
 
-function positionPercent(from: number): number {
-  const editor = props.editor
-  const scroller = props.scrollElement
-  if (!editor || !scroller) return 0
-  try {
-    const coordinates = editor.view.coordsAtPos(Math.max(0, Math.min(from, editor.state.doc.content.size)))
-    const scrollerRect = scroller.getBoundingClientRect()
-    const documentTop = coordinates.top - scrollerRect.top + scroller.scrollTop
-    return Math.min(100, Math.max(0, (documentTop / Math.max(1, scroller.scrollHeight)) * 100))
-  } catch {
-    return 0
+// Selection and active-match changes keep these immutable inputs intact.
+// A dictionary refresh or a new search can change them without editing the doc.
+function readMarkerSources(editor: Editor) {
+  const state = editor.state
+  const find = EDITOR_FIND_PLUGIN_KEY.getState(state)
+  return {
+    doc: state.doc,
+    matches: find?.matches,
+    query: find?.query,
+    spelling: getSpellcheckState(state).decorations
   }
 }
 
-function rebuildMarkers() {
+function stopDeferring() {
+  if (typingTimer) window.clearTimeout(typingTimer)
+  typingTimer = 0
+  lastEditAt = -Infinity
+}
+
+function invalidateLayout() {
+  stopDeferring()
+  geometry.reset()
+  scheduleRebuild()
+}
+
+function onTransaction({ transaction }: { transaction: Transaction }) {
   const editor = props.editor
-  if (!editor) {
-    headings.value = []
-    signals.value = []
-    emit('signal-summary', buildEditorSignalSummary(props.path, [], {
-      spellcheckEnabled: props.spellcheckEnabled,
-      findActive: false
-    }))
+  if (!editor) return
+  const next = readMarkerSources(editor)
+  const previous = markerSources
+  if (previous && next.doc === previous.doc && next.matches === previous.matches
+    && next.query === previous.query && next.spelling === previous.spelling) return
+  markerSources = next
+  rangesDirty = true
+
+  // Appended document changes are not covered by the original step map.
+  if (!props.visible || transaction.before !== previous?.doc || transaction.doc !== next.doc
+    || !transaction.docChanged || !geometry.recordEdit(transaction)) {
+    invalidateLayout()
     return
   }
 
-  const nextSignals = collectEditorSignalRanges(editor)
+  const now = performance.now()
+  if (typingTimer) window.clearTimeout(typingTimer)
+  typingTimer = 0
+  if (now - lastEditAt < TYPING_IDLE_MS && now - lastPaintAt < MAX_MARKER_DELAY_MS) {
+    const delay = Math.min(TYPING_IDLE_MS, MAX_MARKER_DELAY_MS - (now - lastPaintAt))
+    typingTimer = window.setTimeout(() => {
+      typingTimer = 0
+      scheduleRebuild()
+    }, delay)
+  }
+  lastEditAt = now
+  scheduleRebuild()
+}
+
+function refreshRanges() {
+  if (!rangesDirty) return
+  rangesDirty = false
+  const editor = props.editor
+  markerSources = editor ? readMarkerSources(editor) : null
+  ranges = collectEditorSignalRanges(editor)
+  emit('signal-summary', buildEditorSignalSummary(props.path, ranges, {
+    spellcheckEnabled: props.spellcheckEnabled,
+    findActive: Boolean(markerSources?.query)
+  }))
+}
+
+function rebuildMarkers() {
+  rebuildFrame = 0
+  const editor = props.editor
+  const scroller = props.scrollElement
+  refreshRanges()
+  if (!props.visible || !editor || editor.isDestroyed || !scroller) {
+    headings.value = []
+    signals.value = []
+    return
+  }
+
+  // Keep counters and status-bar targets fresh even while deferring layout.
+  if (typingTimer) return
+  lastPaintAt = performance.now()
+  syncScrollMetrics()
+  const origin = scroller.getBoundingClientRect().top - scrollTop.value
+  const rect = editor.view.dom.getBoundingClientRect()
+  const positionPercent = geometry.beginFrame({
+    width: rect.width,
+    height: rect.height,
+    top: rect.top - origin,
+    scrollHeight: scrollHeight.value
+  }, (pos) => editor.view.coordsAtPos(pos).top - origin)
+
   headings.value = collectEditorHeadingRanges(editor).map((heading) => ({
     ...heading,
     topPercent: positionPercent(heading.from)
   }))
-  signals.value = assignEditorSignalLanes(nextSignals.map((signal) => ({
+  signals.value = assignEditorSignalLanes(ranges.map((signal) => ({
     ...signal,
     topPercent: positionPercent(signal.from)
   })))
-  syncScrollMetrics()
-  emit('signal-summary', buildEditorSignalSummary(props.path, nextSignals, {
-    spellcheckEnabled: props.spellcheckEnabled,
-    findActive: Boolean(getEditorFindState(editor).query)
-  }))
 }
 
 function scheduleRebuild() {
@@ -108,8 +178,7 @@ function scheduleRebuild() {
     rebuildMarkers()
     return
   }
-  window.cancelAnimationFrame(rebuildFrame)
-  rebuildFrame = window.requestAnimationFrame(rebuildMarkers)
+  if (!rebuildFrame) rebuildFrame = window.requestAnimationFrame(rebuildMarkers)
 }
 
 function scrollToTop(top: number) {
@@ -164,7 +233,7 @@ function scrollRangeIntoView(range: Pick<EditorSignalRange, 'from' | 'to'>, opti
   }
 }
 
-function activateSignal(signal: PositionedEditorSignal) {
+function activateSignal(signal: EditorSignalRange) {
   if (signal.kind === 'find') {
     const matchIndex = getEditorFindState(props.editor).matches.findIndex((match) => match.from === signal.from && match.to === signal.to)
     if (matchIndex >= 0) setEditorFindActiveMatch(props.editor, matchIndex)
@@ -172,13 +241,22 @@ function activateSignal(signal: PositionedEditorSignal) {
   scrollRangeIntoView(signal, { focus: signal.kind !== 'find' })
 }
 
+function activateMarker(signal: PositionedEditorSignal) {
+  refreshRanges()
+  const { from, to } = geometry.currentRange(signal)
+  if (from >= to) return
+  const current = ranges.find((item) => item.kind === signal.kind && item.from < to && item.to > from)
+  if (current) activateSignal(current)
+}
+
 function activateHeading(heading: PositionedHeading) {
-  scrollRangeIntoView(heading)
+  scrollRangeIntoView(geometry.currentRange(heading))
 }
 
 function navigateSignal(kind: EditorSignalKind, direction: EditorSignalDirection) {
   const editor = props.editor
-  const available = signals.value.filter((signal) => signal.kind === kind).sort((left, right) => left.from - right.from)
+  refreshRanges()
+  const available = ranges.filter((signal) => signal.kind === kind).sort((left, right) => left.from - right.from)
   if (!editor || !available.length) return
 
   if (kind === 'find') {
@@ -211,44 +289,41 @@ function onKeydown(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-function bind() {
+watch(() => [props.editor, props.scrollElement, props.visible], (_value, _oldValue, onCleanup) => {
   const editor = props.editor
-  const scroller = props.scrollElement
-  if (!editor || !scroller) return
-  editor.on('transaction', scheduleRebuild)
-  scroller.addEventListener('scroll', syncScrollMetrics, { passive: true })
-  boundEditor = editor
-  boundScrollElement = scroller
-  resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleRebuild)
-  resizeObserver?.observe(scroller)
-  void nextTick(scheduleRebuild)
-}
+  const scroller = props.visible ? props.scrollElement : null
+  editor?.on('transaction', onTransaction)
+  scroller?.addEventListener('scroll', syncScrollMetrics, { passive: true })
+  const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidateLayout) : null
+  if (scroller) observer?.observe(scroller)
+  if (editor && !editor.isDestroyed) observer?.observe(editor.view.dom)
+  invalidateLayout()
 
-function unbind() {
-  boundEditor?.off('transaction', scheduleRebuild)
-  boundScrollElement?.removeEventListener('scroll', syncScrollMetrics)
-  boundEditor = null
-  boundScrollElement = null
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  if (typeof window !== 'undefined') window.cancelAnimationFrame(rebuildFrame)
-}
-
-watch(() => [props.editor, props.scrollElement], (_value, _oldValue, onCleanup) => {
-  bind()
-  onCleanup(unbind)
+  onCleanup(() => {
+    editor?.off('transaction', onTransaction)
+    scroller?.removeEventListener('scroll', syncScrollMetrics)
+    observer?.disconnect()
+    stopDeferring()
+    geometry.reset()
+    if (rebuildFrame) window.cancelAnimationFrame(rebuildFrame)
+    rebuildFrame = 0
+    rangesDirty = true
+    markerSources = null
+    ranges = []
+  })
 }, { immediate: true, flush: 'post' })
 
-watch(() => [props.path, props.spellcheckEnabled], scheduleRebuild)
-
-onBeforeUnmount(unbind)
+watch(() => [props.path, props.spellcheckEnabled], () => {
+  rangesDirty = true
+  invalidateLayout()
+})
 
 defineExpose({ navigateSignal })
 </script>
 
 <template>
   <div
-    v-show="visible"
+    v-if="visible"
     class="editor-ruler"
     aria-label="Document navigation ruler"
     role="scrollbar"
@@ -264,7 +339,7 @@ defineExpose({ navigateSignal })
   >
     <button
       v-for="(heading, index) in headings"
-      :key="`heading:${heading.from}:${index}`"
+      :key="`heading:${index}`"
       type="button"
       class="editor-ruler-heading"
       :class="`editor-ruler-heading--h${heading.level}`"
@@ -276,7 +351,7 @@ defineExpose({ navigateSignal })
     />
     <button
       v-for="(signal, index) in signals"
-      :key="`${signal.kind}:${signal.from}:${signal.to}:${index}`"
+      :key="`${signal.kind}:${index}`"
       type="button"
       class="editor-ruler-signal"
       :class="`editor-ruler-signal--${signal.kind}`"
@@ -287,7 +362,7 @@ defineExpose({ navigateSignal })
       :title="signal.kind === 'spellcheck' ? 'Spelling issue' : signal.kind === 'find' ? 'Search result' : 'Link'"
       :aria-label="signal.kind === 'spellcheck' ? 'Go to spelling issue' : signal.kind === 'find' ? 'Go to search result' : 'Go to link'"
       @pointerdown.stop
-      @click.stop="activateSignal(signal)"
+      @click.stop="activateMarker(signal)"
     />
     <span class="editor-ruler-viewport" :style="viewportStyle" aria-hidden="true" />
   </div>
@@ -329,6 +404,12 @@ defineExpose({ navigateSignal })
   left: 2px;
   height: 2px;
   background: color-mix(in srgb, var(--text-dim) 74%, transparent);
+}
+
+.editor-ruler-heading::before {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
 }
 
 .editor-ruler-heading--h1 { width: 9px; }

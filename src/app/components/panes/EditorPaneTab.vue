@@ -250,8 +250,8 @@ makeDraggable(rootRef, {
    control never shifts the title. */
 .pane-tab-close {
   flex: none;
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.5rem;
+  height: 1.5rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;

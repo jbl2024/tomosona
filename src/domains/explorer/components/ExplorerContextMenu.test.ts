@@ -18,6 +18,8 @@ function mountHarness() {
           canRename: true,
           canDelete: true,
           canConvert: true,
+          openTarget: 'split',
+          onDismiss: () => events.push('dismiss'),
           onAction: (action: string) => events.push(action)
         })
     }
@@ -32,6 +34,21 @@ describe('ExplorerContextMenu', () => {
     document.body.innerHTML = ''
   })
 
+  it('supports keyboard navigation, split opening and dismissal', async () => {
+    const mounted = mountHarness()
+    await nextTick()
+    const press = (key: string) => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    expect(document.activeElement?.textContent?.trim()).toBe('Open in new tab')
+    press('ArrowDown')
+    expect(document.activeElement?.textContent?.trim()).toBe('Open in split view')
+    ;(document.activeElement as HTMLButtonElement).click()
+    press('End')
+    expect(document.activeElement?.textContent?.trim()).toBe('Delete')
+    press('Escape')
+    expect(mounted.events).toEqual(['split', 'dismiss'])
+    mounted.app.unmount()
+  })
+
   it('keeps icons limited to high-signal actions and marks destructive rows', async () => {
     const mounted = mountHarness()
     await nextTick()
@@ -43,10 +60,10 @@ describe('ExplorerContextMenu', () => {
       .map((button) => button.textContent?.trim())
 
     expect(iconLabels).toEqual([
-      'Open externally',
-      'Delete',
       'New note',
-      'New folder'
+      'New folder',
+      'Open externally',
+      'Delete'
     ])
     expect(buttons.find((button) => button.textContent?.includes('Delete'))?.getAttribute('data-tone')).toBe('danger')
     expect(buttons.find((button) => button.textContent?.includes('Open'))?.querySelector('.ui-menu-item-icon-spacer')).toBeTruthy()

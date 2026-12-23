@@ -41,6 +41,33 @@ describe('AdjacentListNormalizer', () => {
     lookup.mockRestore()
   })
 
+  it('skips the list scan for consecutive edits in a non-empty paragraph', () => {
+    const editor = createEditor()
+    editor.commands.setContent('<p>Plain paragraph</p>'.repeat(1000))
+    let state = editor.state
+    for (const text of ['x', 'y', '']) {
+      const tr = state.tr.insertText(text, 1, text ? 1 : 2)
+      const readBlock = vi.spyOn(tr.doc, 'child')
+      try {
+        state = state.apply(tr)
+        expect(readBlock.mock.calls.length).toBeLessThan(10)
+      } finally {
+        readBlock.mockRestore()
+      }
+    }
+    expect(state.doc.firstChild?.textContent).toBe('xPlain paragraph')
+  })
+
+  it('still joins adjacent lists when the entire separator block is removed', () => {
+    const editor = createEditor()
+    editor.view.dispatch(editor.state.tr.insertText('x', 3))
+    const { doc } = editor.state
+    const boundary = doc.child(0).nodeSize
+    editor.view.dispatch(editor.state.tr.delete(boundary, boundary + doc.child(1).nodeSize))
+    expect(editor.state.doc.child(0).childCount).toBe(2)
+    expect(editor.state.doc.child(0).textContent).toBe('xFirstSecond')
+  })
+
   it('preserves an intentionally empty separator between lists', () => {
     const editor = createEditor()
     const content = editor.getJSON()
@@ -70,6 +97,8 @@ describe('AdjacentListNormalizer', () => {
 
   it('joins matching lists when the separator text is deleted', () => {
     const editor = createEditor()
+    editor.view.dispatch(editor.state.tr.insertText('!', 3))
+    editor.view.dispatch(editor.state.tr.delete(3, 4))
     const firstList = editor.state.doc.child(0)
     const separator = editor.state.doc.child(1)
 

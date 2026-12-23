@@ -87,6 +87,25 @@ describe('useAppShellKeyboard', () => {
     document.body.innerHTML = ''
   })
 
+  it('leaves Escape to the focused menu before closing a shell overlay', () => {
+    const { scope, state, actions } = createKeyboard()
+    state.overflowMenuOpen.value = true
+    const menu = document.createElement('div')
+    menu.dataset.menuKeyboard = 'true'
+    const button = document.createElement('button')
+    menu.appendChild(button)
+    document.body.appendChild(menu)
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(actions.closeOverflowMenu).not.toHaveBeenCalled()
+    state.newFileModalVisible.value = true
+    const filter = document.createElement('input')
+    filter.className = 'ui-filterable-dropdown-filter-input'
+    document.body.appendChild(filter)
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(actions.closeNewFileModal).not.toHaveBeenCalled()
+    scope.stop()
+  })
+
   it('closes the top-most modal on Escape before shell menus', () => {
     const { scope, state, actions } = createKeyboard()
     state.newFileModalVisible.value = true

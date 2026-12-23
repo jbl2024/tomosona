@@ -20,6 +20,7 @@ import type { NewNoteTemplateDropdownItem } from '../../lib/newNoteTemplates'
 /** Props required to render the workspace entry modals. */
 const props = defineProps<{
   newFileVisible: boolean
+  folderSuggestions?: string[]
   newFilePathInput: string
   newFileError: string
   newFileTemplateItems: NewNoteTemplateDropdownItem[]
@@ -57,7 +58,27 @@ const datePrefixShortcutLabel = computed(() => {
   if (typeof navigator === 'undefined') return 'Ctrl+D'
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 'Cmd+D' : 'Ctrl+D'
 })
-const todayDatePrefix = computed(() => formatIsoDate(new Date()))
+const todayDatePrefix = computed(() => props.newFileVisible ? formatIsoDate(new Date()) : '')
+const title = computed(() => props.newFilePathInput.slice(props.newFilePathInput.lastIndexOf('/') + 1))
+const validTitle = computed(() => Boolean(title.value.trim()) && !['.', '..'].includes(title.value.trim()))
+const folder = ref('')
+
+// Keep a trailing slash while typing e.g. "Projects/" without duplicating it in the submitted path.
+watch([() => props.newFileVisible, () => props.newFilePathInput], ([visible, path]) => {
+  const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')))
+  if (!visible || folder.value.replace(/\/+$/, '') !== parent) folder.value = parent
+}, { immediate: true })
+
+function setTitle(value: string) {
+  // A pasted path such as "projects/Plan" sets both fields.
+  const parent = folder.value.trim().replace(/\/+$/, '')
+  emit('updateNewFilePath', value.includes('/') || !parent ? value : `${parent}/${value}`)
+}
+
+function setFolder(value: string) {
+  folder.value = value
+  setTitle(title.value)
+}
 
 const selectedTemplateLabel = computed(() => {
   if (!props.newFileTemplatePath) return 'Blank note'
@@ -68,6 +89,7 @@ function withDatePrefix(path: string, date: string): string {
   const lastSlash = path.lastIndexOf('/')
   const directory = lastSlash >= 0 ? path.slice(0, lastSlash + 1) : ''
   const fileName = lastSlash >= 0 ? path.slice(lastSlash + 1) : path
+  // Replace a leading date, e.g. "2026-01-03 Notes", keeping the title intact.
   const withoutExistingDate = fileName.replace(/^\d{4}-\d{2}-\d{2}(?:[\s_-]+)?/, '').trimStart()
   return `${directory}${date}${withoutExistingDate ? ` ${withoutExistingDate}` : ''}`
 }
@@ -90,6 +112,10 @@ function onNotePathKeydown(event: KeyboardEvent) {
     void prefixNewFilePathWithToday()
     return
   }
+  if (event.key === 'Enter' && (!validTitle.value || event.isComposing)) {
+    event.preventDefault()
+    return
+  }
   emit('keydownNewFile', event)
 }
 
@@ -105,6 +131,9 @@ function onTemplateOpenChange(value: boolean) {
   templateMenuOpen.value = value
   if (!value) {
     templateMenuQuery.value = ''
+    if (document.activeElement?.closest('.new-note-template-menu')) {
+      document.getElementById('new-file-template-trigger')?.focus()
+    }
     return
   }
   syncTemplateMenuState()
@@ -153,80 +182,73 @@ watch(
 <template>
   <UiModalShell
     :model-value="newFileVisible"
-    title="New Note"
-    description="Enter a workspace-relative note path. `.md` is added automatically."
+    title="New note"
     labelledby="new-file-title"
-    describedby="new-file-description"
     width="sm"
     panel-class="confirm-modal"
     @close="emit('closeNewFile')"
   >
-    <UiField for-id="new-file-template-trigger" label="Template">
-      <template #default>
-        <UiFilterableDropdown
-          :items="newFileTemplateItems"
-          :model-value="templateMenuOpen"
-          :query="templateMenuQuery"
-          :active-index="templateMenuActiveIndex"
-          filter-placeholder="Search templates..."
-          :max-height="260"
-          menu-mode="portal"
-          @open-change="onTemplateOpenChange"
-          @query-change="templateMenuQuery = $event"
-          @active-index-change="templateMenuActiveIndex = $event"
-          @select="onTemplateSelect"
-        >
-          <template #trigger="{ toggleMenu }">
-            <UiButton
-              id="new-file-template-trigger"
-              type="button"
-              variant="secondary"
-              size="sm"
-              class="new-file-template-trigger"
-              @click="toggleMenu"
-            >
-              <span class="new-file-template-trigger__label">{{ selectedTemplateLabel }}</span>
-              <span aria-hidden="true" class="new-file-template-trigger__chevron">▾</span>
-            </UiButton>
-          </template>
-        </UiFilterableDropdown>
-      </template>
-    </UiField>
-
-    <UiField for-id="new-file-input" label="Note path" :error="newFileError">
+    <UiField for-id="new-file-input" label="Title" :error="newFileError">
       <template #default="{ describedBy, invalid }">
-        <div class="new-file-path-row">
-          <UiInput
-            ref="notePathInputRef"
-            id="new-file-input"
-            :model-value="newFilePathInput"
-            size="sm"
-            data-new-file-input="true"
-            placeholder="untitled"
-            :invalid="invalid"
-            :aria-describedby="describedBy"
-            @update:model-value="emit('updateNewFilePath', $event)"
-            @keydown="onNotePathKeydown"
-          />
-          <UiButton
-            type="button"
-            size="sm"
-            variant="secondary"
-            class="new-file-date-prefix"
-            :title="`Prefix with ${todayDatePrefix}`"
-            :aria-label="`Prefix note path with ${todayDatePrefix}`"
-            @click="prefixNewFilePathWithToday"
-          >
-            <CalendarDaysIcon aria-hidden="true" />
-            <span>Today</span>
-            <kbd>{{ datePrefixShortcutLabel }}</kbd>
-          </UiButton>
-        </div>
+        <UiInput ref="notePathInputRef" id="new-file-input" data-new-file-input="true"
+          :model-value="title" placeholder="Note title..." :invalid="invalid" :aria-describedby="describedBy"
+          @update:model-value="setTitle" @keydown="onNotePathKeydown" />
       </template>
     </UiField>
+    <UiField for-id="new-file-folder" label="Folder">
+      <UiInput id="new-file-folder" size="sm" list="new-file-folders" placeholder="Workspace root"
+        :model-value="folder" @update:model-value="setFolder" @keydown="onNotePathKeydown" />
+      <datalist id="new-file-folders">
+        <option v-for="name in folderSuggestions" :key="name" :value="name" />
+      </datalist>
+    </UiField>
+    <div class="new-file-options">
+      <UiFilterableDropdown
+        :items="newFileTemplateItems"
+        :model-value="templateMenuOpen"
+        :query="templateMenuQuery"
+        :active-index="templateMenuActiveIndex"
+        menu-class="new-note-template-menu"
+        filter-placeholder="Search templates..."
+        :max-height="260"
+        menu-mode="portal"
+        @open-change="onTemplateOpenChange"
+        @query-change="templateMenuQuery = $event"
+        @active-index-change="templateMenuActiveIndex = $event"
+        @select="onTemplateSelect"
+      >
+        <template #trigger="{ toggleMenu }">
+          <UiButton
+            id="new-file-template-trigger"
+            :title="`Template — ${selectedTemplateLabel}`"
+            type="button"
+            variant="secondary"
+            size="sm"
+            class="new-file-template-trigger"
+            @click="toggleMenu"
+          >
+            <span class="new-file-template-trigger__label">{{ newFileTemplatePath ? selectedTemplateLabel : '+ Template' }}</span>
+            <span aria-hidden="true" class="new-file-template-trigger__chevron">▾</span>
+          </UiButton>
+        </template>
+      </UiFilterableDropdown>
+      <UiButton
+        type="button"
+        size="sm"
+        variant="secondary"
+        class="new-file-date-prefix"
+        :title="`Prefix with ${todayDatePrefix}`"
+        :aria-label="`Prefix note path with ${todayDatePrefix}`"
+        @click="prefixNewFilePathWithToday"
+      >
+        <CalendarDaysIcon aria-hidden="true" />
+        <span>Today</span>
+        <kbd>{{ datePrefixShortcutLabel }}</kbd>
+      </UiButton>
+    </div>
     <template #footer>
       <UiButton size="sm" variant="ghost" @click="emit('closeNewFile')">Cancel</UiButton>
-      <UiButton size="sm" variant="primary" @click="emit('submitNewFile')">Create</UiButton>
+      <UiButton size="sm" variant="primary" :disabled="!validTitle" @click="emit('submitNewFile')">Create</UiButton>
     </template>
   </UiModalShell>
 
@@ -311,14 +333,13 @@ watch(
   margin-left: 0.5rem;
 }
 
-.new-file-path-row {
+.new-file-options {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
 }
-
-.new-file-path-row :deep(.ui-input) {
-  min-width: 0;
-}
+.new-file-options > :first-child { min-width: 0; max-width: 100%; }
 
 .new-file-date-prefix {
   flex: 0 0 auto;
@@ -343,14 +364,4 @@ watch(
   padding: 0.16rem 0.28rem;
 }
 
-@media (max-width: 520px) {
-  .new-file-path-row {
-    flex-direction: column;
-  }
-
-  .new-file-date-prefix {
-    width: 100%;
-    justify-content: center;
-  }
-}
 </style>

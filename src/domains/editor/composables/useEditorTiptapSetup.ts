@@ -58,6 +58,7 @@ export type UseEditorTiptapSetupOptions = {
    * Optional gate used to avoid persisting programmatic/non-user selection changes.
    */
   shouldCaptureCaret?: (path: string) => boolean
+  onOutlineSelection?: (path: string) => void
   updateFormattingToolbar: () => void
   onEditorDocChanged: (path: string) => void
   requestMermaidReplaceConfirm: (payload: { templateLabel: string }) => Promise<boolean>
@@ -509,6 +510,8 @@ export function useEditorTiptapSetup(options: UseEditorTiptapSetupOptions) {
           ? (options.shouldCaptureCaret ? options.shouldCaptureCaret(activePath) : true)
           : false
         if (activePath && allowCapture) options.captureCaret(activePath)
+        // Programmatic jumps also move the active heading, independent of caret persistence.
+        if (activePath) options.onOutlineSelection?.(activePath)
       },
       onTransaction: (payload: { transaction: Transaction }) => {
         const { transaction } = payload

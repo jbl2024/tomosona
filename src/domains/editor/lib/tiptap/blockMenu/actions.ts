@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/vue-3'
 import { Fragment, type Node as ProseNode, type Schema } from '@tiptap/pm/model'
-import { TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import type { BlockMenuTarget, TurnIntoType } from './types'
 
 function createInlineContent(schema: Schema, text = ''): ProseNode[] | undefined {
@@ -469,6 +469,61 @@ export function moveNodesDown(editor: Editor, targets: BlockMenuTarget[]): boole
   return true
 }
 
+// A replacement maps the whole old block to its edge. Count inline positions
+// instead, treating list-item boundaries like the hard breaks they replace.
+function inlineRanges(node: ProseNode, pos: number) {
+  if (node.isTextblock) return [{ start: pos + 1, size: node.content.size }]
+  const ranges: { start: number; size: number }[] = []
+  node.descendants((child, offset) => {
+    if (!child.isTextblock) return true
+    ranges.push({ start: pos + offset + 2, size: child.content.size })
+    return false
+  })
+  return ranges
+}
+
+function convertedPosition(doc: ProseNode, tr: Transaction, pos: number, cursor: number) {
+  const source = doc.nodeAt(pos)
+  const mapped = tr.mapping.map(pos, -1)
+  const result = tr.doc.nodeAt(mapped)
+  if (!source || !result || cursor < pos || cursor >= pos + source.nodeSize) return null
+
+  let offset = 0
+  for (const range of inlineRanges(source, pos)) {
+    if (cursor <= range.start + range.size) {
+      offset += Math.max(0, cursor - range.start)
+      break
+    }
+    offset += range.size + 1
+  }
+  for (const range of inlineRanges(result, mapped)) {
+    if (offset <= range.size) return range.start + offset
+    offset -= range.size + 1
+  }
+  return null
+}
+
+function applyConversion(editor: Editor, tr: Transaction, first: number, last = first) {
+  const { doc, selection } = editor.state
+  if (tr.doc.nodeAt(first)?.type.name === 'quoteBlock') {
+    // Quotes store their content in attributes, outside the text selection.
+    tr.setSelection(NodeSelection.create(tr.doc, first))
+  } else if (selection instanceof TextSelection) {
+    const from = convertedPosition(doc, tr, first, selection.from)
+    const to = convertedPosition(doc, tr, last, selection.to)
+    if (from !== null && to !== null) {
+      const backward = selection.anchor > selection.head
+      tr.setSelection(TextSelection.create(tr.doc, backward ? to : from, backward ? from : to))
+    }
+  }
+
+  editor.view.dispatch(tr)
+  if (tr.selectionSet) editor.commands.focus()
+  else focusNearPos(editor, first + 1)
+  return true
+}
+
+/** Convert the selected blocks in one undoable edit and retain the selection where possible. */
 export function turnIntoAll(editor: Editor, targets: BlockMenuTarget[], type: TurnIntoType): boolean {
   if (targets.length === 0) return false
   if (targets.length === 1) return turnInto(editor, targets[0], type)
@@ -502,12 +557,10 @@ export function turnIntoAll(editor: Editor, targets: BlockMenuTarget[], type: Tu
   }
 
   if (!anyReplaced) return false
-  editor.view.dispatch(tr)
-  const firstTarget = sorted[sorted.length - 1]
-  focusNearPos(editor, firstTarget.pos + 1)
-  return true
+  return applyConversion(editor, tr, sorted[sorted.length - 1].pos, sorted[0].pos)
 }
 
+/** Convert a single block, including its whole list when changing list style. */
 export function turnInto(editor: Editor, target: BlockMenuTarget, type: TurnIntoType): boolean {
   const node = editor.state.doc.nodeAt(target.pos)
   if (!node) return false
@@ -518,9 +571,7 @@ export function turnInto(editor: Editor, target: BlockMenuTarget, type: TurnInto
       const convertedList = convertListNode(editor.state.schema, listAncestor.node, type)
       if (!convertedList) return false
       const tr = editor.state.tr.replaceWith(listAncestor.pos, listAncestor.pos + listAncestor.node.nodeSize, convertedList)
-      editor.view.dispatch(tr)
-      focusNearPos(editor, listAncestor.pos + 1)
-      return true
+      return applyConversion(editor, tr, listAncestor.pos)
     }
   }
 
@@ -528,7 +579,5 @@ export function turnInto(editor: Editor, target: BlockMenuTarget, type: TurnInto
   if (!replacement) return false
 
   const tr = editor.state.tr.replaceWith(target.pos, target.pos + node.nodeSize, replacement)
-  editor.view.dispatch(tr)
-  focusNearPos(editor, target.pos + 1)
-  return true
+  return applyConversion(editor, tr, target.pos)
 }

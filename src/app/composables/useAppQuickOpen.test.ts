@@ -306,12 +306,11 @@ describe('useAppQuickOpen', () => {
 
     expect(api.quickOpenActiveIndex.value).toBe(2)
 
-    // Universal query: the note matching "a" plus the create action wrap as
-    // one visible list (count follows the unified palette results).
+    // An exact title hides Create, leaving just the matching note.
     api.quickOpenQuery.value = 'a'
     api.moveQuickOpenSelection(-1)
 
-    expect(api.quickOpenActiveIndex.value).toBe(1)
+    expect(api.quickOpenActiveIndex.value).toBe(0)
   })
 
   it('does not move selection when nothing is visible', () => {
@@ -438,6 +437,29 @@ describe('useAppQuickOpen unified palette', () => {
     expect(api.quickOpenMode.value).toBe('help')
     api.quickOpenQuery.value = 'zettel'
     expect(api.quickOpenMode.value).toBe('universal')
+  })
+
+  it('disambiguates accent-folded titles without offering a duplicate', () => {
+    const api = createQuickOpenHarness({ allWorkspaceFiles: ['/vault/Écriture.md', '/vault/Projets/Écriture.md'] })
+    api.quickOpenQuery.value = 'Ecriture'
+    expect(api.paletteResults.value).toMatchObject([
+      { kind: 'note', folder: '' }, { kind: 'note', folder: 'Projets' }
+    ])
+  })
+
+  it('restricts Notes to title matches even after a content search', async () => {
+    const api = createQuickOpenHarness({
+      allWorkspaceFiles: ['/vault/split.md'],
+      contentHits: [{ path: '/vault/other.md', snippet: 'split', score: 1 }]
+    })
+    api.quickOpenQuery.value = '#split'
+    await nextTick()
+    api.quickOpenQuery.value = ':split'
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(api.paletteResults.value).toMatchObject([{ kind: 'note', title: 'split' }])
+    expect(api.quickOpenResults.value).toEqual([])
+    api.quickOpenQuery.value = ':missing'
+    expect(api.quickOpenItemCount.value).toBe(0)
   })
 
   it('returns categorized ranked results for a universal query', () => {
@@ -711,7 +733,7 @@ describe('useAppQuickOpen content search', () => {
       allWorkspaceFiles: ['/vault/notes/roadmap.md'],
       contentHits: [hit('/vault/notes/roadmap.md', 'late <b>roadmap</b> passage', 0.5)]
     })
-    api.quickOpenQuery.value = 'roadmap'
+    api.quickOpenQuery.value = 'road'
     // Select the create row (last item) before content results arrive.
     api.setQuickOpenActiveIndex(api.quickOpenItemCount.value - 1)
     expect(api.paletteResults.value[api.quickOpenActiveIndex.value]).toMatchObject({ kind: 'create' })
@@ -863,7 +885,7 @@ describe('useAppQuickOpen help mode', () => {
 
     api.quickOpenQuery.value = 'roadmap'
     expect(api.quickOpenMode.value).toBe('universal')
-    expect(api.paletteResults.value.map((item) => item.kind)).toEqual(['note', 'create'])
+    expect(api.paletteResults.value.map((item) => item.kind)).toEqual(['note'])
   })
 })
 

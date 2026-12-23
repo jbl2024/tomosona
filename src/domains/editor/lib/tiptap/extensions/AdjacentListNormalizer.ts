@@ -1,6 +1,8 @@
 import { Extension } from '@tiptap/core'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
 import { canJoin } from '@tiptap/pm/transform'
+import { singleTextblockEdit } from './singleTextblockEdit'
 
 const LIST_NODE_NAMES = new Set(['bulletList', 'orderedList', 'taskList'])
 
@@ -13,9 +15,21 @@ export const AdjacentListNormalizer = Extension.create({
   name: 'adjacentListNormalizer',
 
   addProseMirrorPlugins() {
+    // The initial document can already contain adjacent lists. Only skip a
+    // scan when we have actually normalized the previous document.
+    let normalizedDoc: ProseMirrorNode | null = null
     return [new Plugin({
       appendTransaction(transactions, oldState, newState) {
         if (!transactions.some((transaction) => transaction.docChanged)) return null
+
+        if (oldState.doc === normalizedDoc && transactions.length === 1) {
+          const edit = singleTextblockEdit(transactions[0])
+          // Deleting the last character can turn a paragraph into a separator.
+          if (edit && edit.newEnd > edit.pos + 1) {
+            normalizedDoc = newState.doc
+            return null
+          }
+        }
 
         const transaction = newState.tr
         let childIndex = 0
@@ -59,6 +73,7 @@ export const AdjacentListNormalizer = Extension.create({
           childIndex += 1
         }
 
+        normalizedDoc = transaction.doc
         return transaction.docChanged ? transaction : null
       }
     })]

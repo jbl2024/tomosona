@@ -27,7 +27,7 @@ const props = defineProps<{
   backShortcutLabel: string
   forwardShortcutLabel: string
   homeShortcutLabel: string
-  commandPaletteShortcutLabel: string
+  searchShortcutLabel: string
   hasWorkspace: boolean
   sidebarVisible: boolean
   rightPaneVisible: boolean
@@ -37,7 +37,6 @@ const props = defineProps<{
   forwardItems: Array<{ index: number; key: string; label: string }>
   paneCount: number
   overflowMenuOpen: boolean
-  indexingState: 'idle' | 'indexing' | 'indexed' | 'out_of_sync'
   zoomPercentLabel: string
   activeThemeLabel: string
   showDebugTools?: boolean
@@ -61,11 +60,12 @@ const emit = defineEmits<{
   toggleSidebar: []
   toggleRightPane: []
   toggleOverflow: []
+  openSearch: []
   openCommandPalette: []
   openShortcuts: []
   openAbout: []
   openDesignSystemDebug: []
-  rebuildIndex: []
+  openSettings: []
   closeWorkspace: []
   zoomIn: []
   zoomOut: []
@@ -103,7 +103,7 @@ defineExpose<AppShellChromeSurfaceExposed>({
       :back-shortcut-label="backShortcutLabel"
       :forward-shortcut-label="forwardShortcutLabel"
       :home-shortcut-label="homeShortcutLabel"
-      :command-palette-shortcut-label="commandPaletteShortcutLabel"
+      :search-shortcut-label="searchShortcutLabel"
       :has-workspace="hasWorkspace"
       :sidebar-visible="sidebarVisible"
       :right-pane-visible="rightPaneVisible"
@@ -113,7 +113,6 @@ defineExpose<AppShellChromeSurfaceExposed>({
       :forward-items="forwardItems"
       :pane-count="paneCount"
       :overflow-menu-open="overflowMenuOpen"
-      :indexing-state="indexingState"
       :zoom-percent-label="zoomPercentLabel"
       :active-theme-label="activeThemeLabel"
       :show-debug-tools="showDebugTools"
@@ -134,11 +133,12 @@ defineExpose<AppShellChromeSurfaceExposed>({
       @toggle-sidebar="emit('toggleSidebar')"
       @toggle-right-pane="emit('toggleRightPane')"
       @toggle-overflow="emit('toggleOverflow')"
+      @open-search="emit('openSearch')"
       @open-command-palette="emit('openCommandPalette')"
       @open-shortcuts="emit('openShortcuts')"
       @open-about="emit('openAbout')"
       @open-design-system-debug="emit('openDesignSystemDebug')"
-      @rebuild-index="emit('rebuildIndex')"
+      @open-settings="emit('openSettings')"
       @close-workspace="emit('closeWorkspace')"
       @zoom-in="emit('zoomIn')"
       @zoom-out="emit('zoomOut')"

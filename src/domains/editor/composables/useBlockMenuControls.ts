@@ -1,6 +1,6 @@
 import { computed, ref, type Ref } from 'vue'
 import type { BlockMenuActionItem, BlockMenuTarget, TurnIntoType } from '../lib/tiptap/blockMenu/types'
-import { canCopyAnchor, canTurnInto } from '../lib/tiptap/blockMenu/guards'
+import { canCopyAnchor, canTurnInto, matchesBlockFormat } from '../lib/tiptap/blockMenu/guards'
 import { canMoveDown, canMoveUp } from '../lib/tiptap/blockMenu/actions'
 import type { Editor } from '@tiptap/vue-3'
 
@@ -23,6 +23,7 @@ export function useBlockMenuControls(options: {
   turnIntoTypes: TurnIntoType[]
   turnIntoLabels: Record<TurnIntoType, string>
   target: Ref<BlockMenuTarget | null>
+  selectionTargets: Ref<BlockMenuTarget[]>
 }) {
   const blockMenuIndex = ref(0)
   const actionTarget = computed(() => options.target.value)
@@ -46,12 +47,15 @@ export function useBlockMenuControls(options: {
 
   const convertActions = computed<BlockMenuActionItem[]>(() => {
     const target = actionTarget.value
+    const selection = options.selectionTargets.value
+    const targets = selection.length > 1 ? selection : target ? [target] : []
     return options.turnIntoTypes.map((turnIntoType) => ({
       id: `turn_into:${turnIntoType}`,
       actionId: 'turn_into' as const,
       turnIntoType,
       label: options.turnIntoLabels[turnIntoType],
-      disabled: !canTurnInto(target, turnIntoType)
+      active: targets.length > 0 && targets.every((entry) => matchesBlockFormat(entry, turnIntoType)),
+      disabled: !target || targets.some((entry) => !canTurnInto(entry, turnIntoType))
     }))
   })
 

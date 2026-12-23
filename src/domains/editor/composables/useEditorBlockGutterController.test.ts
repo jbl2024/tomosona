@@ -177,6 +177,22 @@ describe('useEditorBlockGutterController', () => {
     expect(controller.anchorRect.value?.left).toBe(64) // 80 - 20 + 4
   })
 
+  it('anchors to the first line of a long paragraph', () => {
+    const harness = createEditorHarness()
+    const block = harness.editor.view.nodeDOM()
+    Object.defineProperty(block, 'getBoundingClientRect', {
+      value: () => ({ top: 120, width: 320, height: 240 })
+    })
+    const controller = useEditorBlockGutterController({
+      getEditor: () => harness.editor,
+      holder: harness.holder,
+      titleEditorFocused: harness.titleEditorFocused
+    })
+    controller.syncSelectionTarget()
+    vi.advanceTimersToNextFrame()
+    expect(controller.anchorRect.value?.top).toBe(102)
+  })
+
   it('pins the gutter inside a narrow split pane instead of letting it clip left', () => {
     const harness = createEditorHarness()
     Object.defineProperty(harness.holder.value, 'clientWidth', {

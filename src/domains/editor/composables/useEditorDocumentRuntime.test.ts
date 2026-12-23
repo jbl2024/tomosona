@@ -314,6 +314,41 @@ describe('useEditorDocumentRuntime', () => {
     harness.app.unmount()
   })
 
+  it('resets the holder scroll to the top when switching to a not-yet-loaded file, before its load resolves', async () => {
+    const bLoad = deferred<string>()
+    const harness = createHarness({
+      openPaths: ['a.md'],
+      openFile: async (valuePath: string) => {
+        if (valuePath === 'a.md') return '# A\n\nAlpha'
+        return bLoad.promise
+      }
+    })
+
+    harness.app.mount(document.createElement('div'))
+    await flushUi()
+
+    // The reader scrolled file A to the bottom.
+    harness.holderEl.scrollTop = 500
+
+    // Wikilink click: tab b.md is added and activated; its load stays in flight.
+    harness.openPaths.value = ['a.md', 'b.md']
+    harness.path.value = 'b.md'
+    await flushUi()
+
+    // The outgoing file's offset is captured, and the fresh incoming session
+    // resets the shared holder to its own offset (0) without waiting for the load.
+    expect(harness.runtime.getSession('a.md')?.scrollTop).toBe(500)
+    expect(harness.runtime.getSession('b.md')?.isLoaded).toBe(false)
+    expect(harness.holderEl.scrollTop).toBe(0)
+
+    bLoad.resolve('# B\n\nBeta')
+    await flushUi()
+    expect(harness.runtime.getSession('b.md')?.isLoaded).toBe(true)
+    expect(harness.holderEl.scrollTop).toBe(0)
+
+    harness.app.unmount()
+  })
+
   it('keeps the renamed session rendered and active before parent props catch up', async () => {
     const harness = createHarness({
       path: 'a.md',

@@ -45,12 +45,15 @@ function mountHarness(options?: {
           code: false,
           link: true
         },
+        blockLabel: 'P',
         blockMenuActions: [
           { id: 'insert_above', actionId: 'insert_above', label: 'Insert above' },
           { id: 'delete', actionId: 'delete', label: 'Delete' }
         ],
         blockMenuConvertActions: [
-          { id: 'turn_into:paragraph', actionId: 'turn_into', label: 'Paragraph', turnIntoType: 'paragraph' }
+          { id: 'turn_into:paragraph', actionId: 'turn_into', label: 'Paragraph', turnIntoType: 'paragraph', active: true },
+          { id: 'turn_into:heading2', actionId: 'turn_into', label: 'Heading 2', turnIntoType: 'heading2' },
+          { id: 'turn_into:quote', actionId: 'turn_into', label: 'Quote', turnIntoType: 'quote', disabled: true }
         ],
         linkPopoverOpen: linkPopoverOpen.value,
         linkValue: linkValue.value,
@@ -109,6 +112,44 @@ describe('EditorInlineFormatToolbar', () => {
     harness.app.unmount()
   })
 
+  it('replaces the formatting controls in place, converts on click only and returns', async () => {
+    const harness = mountHarness()
+    const find = (action: string) => harness.root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    expect(find('block-format-toggle')?.textContent?.trim()).toBe('P')
+    find('block-format-toggle')!.click()
+    await flush()
+    expect(find('bold')).toBeNull()
+    expect(find('turn_into:paragraph')?.getAttribute('aria-pressed')).toBe('true')
+    const heading = find('turn_into:heading2')!
+    expect(heading.title).toContain('Alt+2')
+    heading.dispatchEvent(new MouseEvent('mouseenter'))
+    find('turn_into:quote')!.click()
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    heading.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    expect(harness.onSelectBlockAction).not.toHaveBeenCalled()
+    heading.click()
+    await flush()
+    expect(harness.onSelectBlockAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ turnIntoType: 'heading2' }))
+    expect(find('bold')).toBeTruthy()
+    harness.app.unmount()
+  })
+
+  it('returns without converting on back, Escape, outside press or the active format', async () => {
+    const harness = mountHarness()
+    for (const dismiss of ['format-back', 'Escape', 'outside', 'turn_into:paragraph']) {
+      harness.root.querySelector<HTMLButtonElement>('[data-action="block-format-toggle"]')!.click()
+      await flush()
+      if (dismiss === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      else if (dismiss === 'outside') document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      else harness.root.querySelector<HTMLButtonElement>(`[data-action="${dismiss}"]`)!.click()
+      await flush()
+      expect(harness.root.querySelector('[data-action="bold"]')).toBeTruthy()
+    }
+    expect(harness.onSelectBlockAction).not.toHaveBeenCalled()
+    harness.app.unmount()
+  })
+
   it('emits semantic action events', async () => {
     const harness = mountHarness()
     await flush()
@@ -139,6 +180,7 @@ describe('EditorInlineFormatToolbar', () => {
       (button) => button.textContent?.trim() === 'Delete'
     ) as HTMLButtonElement | undefined
     expect(deleteButton).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Convert to')
 
     deleteButton?.click()
     expect(harness.onSelectBlockAction).toHaveBeenCalledWith(
@@ -190,13 +232,13 @@ describe('EditorInlineFormatToolbar', () => {
     const harness = mountHarness()
     await flush()
 
-    ;(harness.root.querySelector('[data-action="copy-menu-toggle"]') as HTMLButtonElement).click()
+    ;(harness.root.querySelector('[data-action="block-menu-toggle"]') as HTMLButtonElement).click()
     await flush()
-    ;(harness.root.querySelector('[data-action="copy-as-markdown"]') as HTMLButtonElement).click()
+    ;(document.body.querySelector('[data-action="copy-as-markdown"]') as HTMLButtonElement).click()
     await flush()
 
     expect(harness.onCopyAs).toHaveBeenCalledWith('markdown')
-    expect(harness.root.querySelector('[data-action="copy-as-html"]')).toBeNull()
+    expect(document.body.querySelector('[data-action="copy-as-html"]')).toBeNull()
 
     harness.app.unmount()
   })

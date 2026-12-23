@@ -76,6 +76,7 @@ describe('useAppTheme', () => {
       'midnight-rail',
       'xcode-light',
       'xcode-dark',
+      'newspaper',
       'github-light',
       'tokyo-night',
       'catppuccin-latte',

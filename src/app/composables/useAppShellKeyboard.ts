@@ -103,6 +103,10 @@ export function useAppShellKeyboard(options: UseAppShellKeyboardOptions) {
 
   function handleEscape(event: KeyboardEvent): boolean {
     if (!isEscapeKey(event)) return false
+    // This listener runs in capture. Let nested menus dismiss themselves and restore focus.
+    if (event.target instanceof Element && event.target.closest('[data-menu-keyboard], .ui-filterable-dropdown-filter-input')) {
+      return false
+    }
     if (options.statePort.settingsModalVisible.value) {
       consume(event)
       options.actionsPort.closeSettings()

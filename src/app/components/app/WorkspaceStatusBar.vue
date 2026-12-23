@@ -17,6 +17,7 @@ import type {
 import { XMarkIcon } from '@heroicons/vue/24/outline'
 
 defineProps<{
+  hasWorkspace: boolean
   activeFileLabel: string
   activeStateLabel: string
   indexStateLabel: string
@@ -28,6 +29,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'retry-save': []
   'open-index-status': []
   'navigate-signal': [payload: { kind: EditorSignalKind; direction: EditorSignalDirection }]
   'toggle-spellcheck': []
@@ -39,17 +41,20 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
 </script>
 
 <template>
-  <footer class="status-bar">
-    <span class="status-item">{{ activeFileLabel }}</span>
-    <span class="status-item status-item-state">{{ activeStateLabel }}</span>
-    <span v-if="saveError" class="status-item status-item-error" role="alert" :title="saveError">
-      save failed
-    </span>
+  <footer v-if="hasWorkspace" class="status-bar">
+    <template v-if="activeFileLabel">
+      <span class="status-item">{{ activeFileLabel }}</span>
+      <template v-if="saveError">
+        <span class="status-item status-item-error" role="alert" :title="saveError">Save failed — {{ saveError }}</span>
+        <button type="button" class="retry-save" @click="emit('retry-save')">Retry</button>
+      </template>
+      <span v-else class="status-item status-item-state">{{ activeStateLabel }}</span>
+    </template>
     <button type="button" class="status-item status-item-index status-trigger" :class="indexStateClass" @click="emit('open-index-status')">
       <span class="status-dot" :class="indexStateClass"></span>
       <span>index: {{ indexStateLabel }}</span>
     </button>
-    <div v-if="signalSummary.path" class="status-signals" aria-label="Document signals">
+    <div v-if="activeFileLabel && signalSummary.path" class="status-signals" aria-label="Document signals">
       <button
         type="button"
         class="status-signal status-signal--spellcheck"
@@ -57,7 +62,7 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
         :title="spellcheckEnabled ? 'Next spelling issue (Shift+click: previous)' : 'Enable spellcheck'"
         @click="spellcheckEnabled ? navigateSignal('spellcheck', $event) : emit('toggle-spellcheck')"
       >
-        {{ spellcheckEnabled ? `${signalSummary.spellcheckCount} ${signalSummary.spellcheckCount === 1 ? 'faute' : 'fautes'}` : 'spellcheck off' }}
+        {{ spellcheckEnabled ? `${signalSummary.spellcheckCount} ${signalSummary.spellcheckCount === 1 ? 'spelling issue' : 'spelling issues'}` : 'spellcheck off' }}
       </button>
       <button
         v-if="spellcheckEnabled"
@@ -76,7 +81,7 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
         title="Next search result (Shift+click: previous)"
         @click="navigateSignal('find', $event)"
       >
-        {{ signalSummary.findCount }} {{ signalSummary.findCount === 1 ? 'résultat' : 'résultats' }}
+        {{ signalSummary.findCount }} {{ signalSummary.findCount === 1 ? 'result' : 'results' }}
       </button>
       <button
         type="button"
@@ -134,7 +139,18 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
   gap: 6px;
 }
 
+.retry-save {
+  text-decoration: underline;
+  padding-inline: 8px;
+  font-weight: 600;
+}
+
 .status-item-error {
+  display: block;
+  line-height: 21px;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--danger);
   font-weight: 600;
 }
@@ -206,7 +222,7 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 24px;
   height: 100%;
   margin-left: -6px;
   padding: 0;
@@ -238,4 +254,8 @@ function navigateSignal(kind: EditorSignalKind, event: MouseEvent) {
   }
 }
 
+@media (max-width: 580px) {
+  .status-item, .status-signal { padding-inline: 4px; }
+  .status-item-state { width: auto; }
+}
 </style>

@@ -18,6 +18,14 @@ describe('useAppEditorPreferences', () => {
     expect(JSON.parse(window.localStorage.getItem('test:editor') ?? '{}')).toMatchObject({ cursorStyle: 'underline', cursorBlink: false })
   })
 
+  it('persists and restores the 4 px bar preference', () => {
+    const preferences = useAppEditorPreferences('test:editor')
+    preferences.setEditorPreferences({ cursorStyle: 'thick-bar', cursorBlink: false })
+    const restored = useAppEditorPreferences('test:editor')
+    restored.loadEditorPreferences()
+    expect(restored.editorPreferences.value).toEqual({ cursorStyle: 'thick-bar', cursorBlink: false })
+  })
+
   it('merges partial updates without losing untouched fields', () => {
     const preferences = useAppEditorPreferences('test:editor')
     preferences.setEditorPreferences({ cursorStyle: 'bar' })
