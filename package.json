@@ -1,7 +1,7 @@
 {
   "name": "tomosona",
   "private": true,
-  "version": "26.12.8001",
+  "version": "26.12.23001",
   "type": "module",
   "scripts": {
     "dev": "vite",

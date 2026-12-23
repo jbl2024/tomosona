@@ -1,5 +1,18 @@
 # Changelog
 
+## [20261223.1] - 2026-12-23
+
+### Added
+- feat(workspace): simplify note creation, navigation and editing controls (ec3fd895)
+- feat(shell): streamline navigation, universal search and adaptive panels (b71d9ea0)
+- feat(editor): add shared block format palette to selection toolbar and gutter (5bee77fb)
+
+### Changed
+- perf(startup): defer editor loading and move spellcheck and workspace scans off the UI thread (c56f3099)
+- perf(editor): reuse ruler markers, cache coordinates and defer layout during typing (7da22fe7)
+- perf(editor): skip list scans and update search incrementally during typing (c62f4462)
+- perf(editor): skip redundant ruler rebuilds and batch geometry reads (e0084227)
+
 ## [20261208.1] - 2026-12-08
 
 ### Added
