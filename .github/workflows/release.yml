@@ -133,18 +133,18 @@ jobs:
         if: matrix.platform != 'linux'
         run: npm run tauri build
 
-      # ⬇️ upload uniquement les vrais bundles
+      # Tauri also stages linuxdeploy AppImages under appimage/tools/.
       - name: Upload binaries only
         uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.build_id }}
           path: |
-            src-tauri/target/release/bundle/**/*.dmg
-            src-tauri/target/release/bundle/**/*.AppImage
-            src-tauri/target/release/bundle/**/*.appimage
-            src-tauri/target/release/bundle/**/*.deb
-            src-tauri/target/release/bundle/**/*.msi
-            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/dmg/tomosona_*.dmg
+            src-tauri/target/release/bundle/appimage/tomosona_*.AppImage
+            src-tauri/target/release/bundle/appimage/tomosona_*.appimage
+            src-tauri/target/release/bundle/deb/tomosona_*.deb
+            src-tauri/target/release/bundle/msi/tomosona_*.msi
+            src-tauri/target/release/bundle/nsis/tomosona_*.exe
           if-no-files-found: error
 
   release:
@@ -167,5 +167,12 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
-          files: artifacts/**/*
-          
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/bundle-linux-amd64/appimage/tomosona_*
+            artifacts/bundle-linux-amd64/deb/tomosona_*.deb
+            artifacts/bundle-linux-arm64/appimage/tomosona_*
+            artifacts/bundle-linux-arm64/deb/tomosona_*.deb
+            artifacts/bundle-macos/dmg/tomosona_*.dmg
+            artifacts/bundle-windows/msi/tomosona_*.msi
+            artifacts/bundle-windows/nsis/tomosona_*.exe
