@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronRightIcon } from '@heroicons/vue/24/outline'
 import { CircleStackIcon } from '@heroicons/vue/24/solid'
-import type { CSSProperties } from 'vue'
+import { computed, nextTick, ref, type CSSProperties } from 'vue'
 import UiButton from '../../../../shared/components/ui/UiButton.vue'
 import UiCheckbox from '../../../../shared/components/ui/UiCheckbox.vue'
 import UiInput from '../../../../shared/components/ui/UiInput.vue'
@@ -48,6 +48,39 @@ const emit = defineEmits<{
   'raw-yaml-input': [value: string]
 }>()
 
+const panel = ref<HTMLElement | null>(null)
+const quickFields = computed(() => props.structuredPropertyFields.flatMap(({ key, value }) => {
+  const name = key.toLowerCase()
+  if (name !== 'tags' && name !== 'status') return []
+  const values = (Array.isArray(value) ? value : [value]).map(String).filter(Boolean)
+  const chips = values.slice(0, 3).map((text) => ({
+    key, label: name === 'tags' ? '#' + text.replace(/^#/, '') : text
+  }))
+  if (values.length > 3) chips.push({ key, label: '+' + (values.length - 3) })
+  return chips
+}))
+
+/** Reuse the full editor for both the summary and the Details panel. */
+async function focusProperty(key: string) {
+  if (!props.canUseStructuredProperties) return
+  if (!props.expanded) emit('toggle-visibility')
+  if (props.mode !== 'structured') emit('set-mode', 'structured')
+  await nextTick()
+  const index = props.structuredPropertyFields.findIndex((field) => field.key === key)
+  const cell = panel.value?.querySelectorAll<HTMLElement>('.property-value')[index]
+  const control = cell?.querySelector<HTMLInputElement>('input') ?? cell?.querySelector<HTMLElement>('button')
+  control?.focus()
+  if (control instanceof HTMLInputElement && control.type === 'text') control.select()
+  control?.scrollIntoView?.({ block: 'nearest' })
+}
+
+function addAndFocus(key: string) {
+  emit('add-property', key)
+  void focusProperty(key)
+}
+
+defineExpose({ focusProperty })
+
 const compactModeButtonStyle: CSSProperties = {
   height: '1.45rem',
   padding: '0 0.4rem',
@@ -58,6 +91,7 @@ const compactModeButtonStyle: CSSProperties = {
 
 <template>
   <section
+    ref="panel"
     class="properties-panel"
     :class="{
       'properties-panel--expanded': props.expanded,
@@ -68,6 +102,7 @@ const compactModeButtonStyle: CSSProperties = {
     <div class="properties-row">
       <button
         type="button"
+        :aria-expanded="expanded"
         class="properties-toggle inline-flex items-center gap-1.5"
         @click="emit('toggle-visibility')"
       >
@@ -83,6 +118,21 @@ const compactModeButtonStyle: CSSProperties = {
           aria-label="Properties available"
         />
       </button>
+      <template v-if="!expanded && canUseStructuredProperties">
+        <button
+          v-for="(chip, index) in quickFields"
+          :key="index"
+          type="button"
+          class="property-chip"
+          :title="`Edit ${chip.key} · ${chip.label}`"
+          @click="focusProperty(chip.key)"
+        >{{ chip.label }}</button>
+        <PropertyAddDropdown
+          :options="corePropertyOptions"
+          :existing-keys="structuredPropertyKeys"
+          @select="addAndFocus"
+        />
+      </template>
       <div v-if="props.expanded" class="flex items-center gap-1.5">
         <UiButton
           type="button"
@@ -139,7 +189,7 @@ const compactModeButtonStyle: CSSProperties = {
               <option value="date">Date</option>
               <option value="tags">Tags</option>
             </UiSelect>
-            <div class="min-w-0">
+            <div class="min-w-0 property-value">
               <PropertyAutocompleteInput
                 v-if="props.effectiveTypeForField(field) === 'text' || props.effectiveTypeForField(field) === 'date'"
                 :model-value="String(field.value ?? '')"
@@ -190,7 +240,7 @@ const compactModeButtonStyle: CSSProperties = {
             <PropertyAddDropdown
               :options="props.corePropertyOptions"
               :existing-keys="props.structuredPropertyKeys"
-              @select="emit('add-property', $event)"
+              @select="addAndFocus"
             />
           </div>
         </div>
@@ -234,40 +284,47 @@ const compactModeButtonStyle: CSSProperties = {
   min-height: 2rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  opacity: 0.4;
-  transition: opacity 140ms ease;
+  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
-.properties-panel--empty .properties-row {
-  opacity: 0.14;
-}
-
-.properties-panel--populated .properties-row {
-  opacity: 0.56;
-}
-
-.properties-panel:is(:hover, :focus-within) .properties-row,
 .properties-panel--expanded .properties-row {
-  opacity: 1;
+  justify-content: space-between;
 }
 
-.properties-toggle {
-  color: color-mix(in srgb, var(--properties-toggle-text) 34%, transparent);
-  transition: color 140ms ease;
+.properties-toggle,
+.properties-row :deep(.property-add-trigger) {
+  color: var(--properties-toggle-text);
+  min-height: 24px;
 }
 
-.properties-panel--populated .properties-toggle {
-  color: color-mix(in srgb, var(--properties-toggle-text) 54%, transparent);
+.properties-row :deep(.property-add-trigger) {
+  border: 0;
+  background: transparent;
+  font-size: 11px;
 }
 
-.properties-panel--empty .properties-toggle {
-  color: color-mix(in srgb, var(--properties-toggle-text) 22%, transparent);
+.properties-row :deep(.property-add-trigger)::before {
+  content: '+ ';
 }
 
-.properties-toggle:hover {
-  color: color-mix(in srgb, var(--properties-toggle-text) 76%, transparent);
+.property-chip {
+  font-size: 12px;
+  max-width: min(14rem, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--button-secondary-text);
+  background: var(--button-secondary-bg);
+  border: 1px solid var(--button-secondary-border);
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
+.property-chip:hover,
+.properties-toggle:hover,
+.properties-row :deep(.property-add-trigger:hover) {
+  color: var(--properties-accent);
 }
 
 .properties-toggle-label {
@@ -358,5 +415,13 @@ const compactModeButtonStyle: CSSProperties = {
   .properties-panel {
     padding: 0;
   }
+}
+@container editor-pane (max-width: 425px) {
+  .property-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--ui-border);
+    padding-block: 6px;
+  }
+  .property-row > :first-child { min-width: 0; }
 }
 </style>

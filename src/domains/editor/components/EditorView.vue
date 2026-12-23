@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, type Ref } from 'vue'
 import { Editor, EditorContent } from '@tiptap/vue-3'
-import { Bars3Icon } from '@heroicons/vue/24/outline'
+import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import EditorPathBreadcrumb from './editor/EditorPathBreadcrumb.vue'
 import PagePasswordDialog from '../../../shared/components/ui/PagePasswordDialog.vue'
 import { isChromiumEngine } from '../../../shared/lib/engineCapabilities'
@@ -29,6 +29,7 @@ import { getBlockStructureLabel } from '../lib/tiptap/blockMenu/guards'
 import { buildAssetBrowserItems } from '../lib/tiptap/assetBrowser'
 import { parseWikilinkTarget } from '../lib/wikilinks'
 import { refreshBlockCursorDecorations } from '../lib/tiptap/extensions/BlockCursor'
+import EditorBlockFormatPalette from './editor/EditorBlockFormatPalette.vue'
 import EditorContextOverlays from './editor/EditorContextOverlays.vue'
 import EditorFindToolbar from './editor/EditorFindToolbar.vue'
 import EditorInlineFormatToolbar from './editor/EditorInlineFormatToolbar.vue'
@@ -104,7 +105,7 @@ const props = defineProps<{
   openLinkTarget: (target: string) => Promise<boolean>
   spellcheckEnabled?: boolean
   rulerVisible?: boolean
-  cursorStyle?: 'block' | 'bar' | 'underline'
+  cursorStyle?: 'block' | 'bar' | 'thick-bar' | 'underline'
   cursorBlink?: boolean
 }>()
 
@@ -201,8 +202,8 @@ const spellcheckEnabledRef = computed(() => Boolean(props.spellcheckEnabled))
 const cursorStyleRef = computed(() => props.cursorStyle)
 const cursorBlinkRef = computed(() => props.cursorBlink !== false)
 /** Null means the native caret is used; otherwise a fake cursor shape is drawn. */
-const cursorShapeRef = computed<'block' | 'underline' | null>(() =>
-  props.cursorStyle === 'block' || props.cursorStyle === 'underline' ? props.cursorStyle : null
+const cursorShapeRef = computed<'block' | 'thick-bar' | 'underline' | null>(() =>
+  props.cursorStyle === 'thick-bar' || props.cursorStyle === 'block' || props.cursorStyle === 'underline' ? props.cursorStyle : null
 )
 const assetBrowserItems = computed(() =>
   buildAssetBrowserItems({
@@ -572,6 +573,17 @@ const {
   onEditorMouseLeave
 } = blockAndTable
 const activeBlockStructureLabel = computed(() => getBlockStructureLabel(blockGutterActiveTarget.value))
+const gutterPaletteOpen = ref(false)
+
+function toggleGutterPalette() {
+  closeBlockMenu()
+  gutterPaletteOpen.value = !gutterPaletteOpen.value
+}
+
+watch([blockGutterVisible, () => blockGutterActiveTarget.value?.pos, currentPath], () => {
+  gutterPaletteOpen.value = false
+})
+
 const blockGutterToolbarStyle = computed(() => {
   const placement = chromeRuntime.blockAndTable.resolveBlockGutterToolbarPlacement(blockGutterWidth.value)
   if (!placement) return {}
@@ -590,7 +602,7 @@ const {
   gutterHitboxStyle
 } = layout
 const availableGutterWidth = computed(() => Number.parseFloat(gutterHitboxStyle.value.width || '0') || 0)
-const showBlockStructureLabel = computed(() => chromeRuntime.blockAndTable.shouldShowBlockGutterLabel(availableGutterWidth.value))
+const fullSizeGutter = computed(() => chromeRuntime.blockAndTable.shouldShowBlockGutterLabel(availableGutterWidth.value))
 watch(
   [renderedEditor, blockGutterActiveTarget],
   () => {
@@ -723,7 +735,11 @@ function syncInlineTextCommands(input: InlineTextCommandInput) {
       if (normalized && !matches.some((target) => target.toLowerCase() === normalized)) {
         wikilinkResults.value.unshift({ id: `create:${query.trim()}`, label: `Create "${query.trim()}"`, target: query.trim(), isCreate: true })
       }
-    }).catch(() => { wikilinkResults.value = [] })
+    }).catch((err) => {
+      // Clear suggestions on failure — the user still has the raw query input — but log the error.
+      wikilinkResults.value = []
+      console.warn('[editor] wikilink target load failed', err)
+    })
     return
   }
   const atMatch = before.match(/(?:^|[\s([\{\n])@([a-zA-Z0-9_.+\- ]*)$/)
@@ -1160,7 +1176,10 @@ function navigateSignal(kind: EditorSignalKind, direction: EditorSignalDirection
   rulerRef.value?.navigateSignal(kind, direction)
 }
 
+const propertiesPanelRef = ref<InstanceType<typeof EditorPropertiesPanel> | null>(null)
+
 defineExpose({
+  focusProperty: (key: string) => void propertiesPanelRef.value?.focusProperty(key),
   saveNow: async () => {
     if (isSourceSurface.value) {
       await sourceRuntime.saveCurrentFile(true)
@@ -1329,6 +1348,7 @@ defineExpose({
                   @focus-body-request="void layout.focusFirstEditableBlock()"
                 />
                 <EditorPropertiesPanel
+                  ref="propertiesPanelRef"
                   :expanded="propertiesExpanded(path)"
                   :has-properties="structuredPropertyKeys.length > 0 || activeParseErrors.length > 0"
                   :mode="propertyEditorMode"
@@ -1394,21 +1414,26 @@ defineExpose({
           </div>
           <div v-if="!isSourceSurface" class="editor-rich-chrome">
           <div
-          v-if="blockGutterVisible"
-          ref="blockGutterEl"
-          class="tomosona-block-gutter"
-          :data-menu-open="blockGutterMenuOpen ? 'true' : 'false'"
-          :style="blockGutterToolbarStyle"
+            v-if="blockGutterVisible"
+            ref="blockGutterEl"
+            class="tomosona-block-gutter"
+            :data-menu-open="blockGutterMenuOpen || gutterPaletteOpen ? 'true' : 'false'"
+            :style="blockGutterToolbarStyle"
           >
-            <div class="tomosona-block-controls">
-              <span
-                v-if="showBlockStructureLabel && activeBlockStructureLabel"
+            <div class="tomosona-block-controls" :class="{ 'is-compact': !fullSizeGutter }">
+              <button
+                v-if="activeBlockStructureLabel"
+                type="button"
                 class="tomosona-block-structure-label"
-                :title="blockGutterActiveTarget?.nodeType ?? ''"
-                aria-hidden="true"
+                :aria-label="`Change block format (${activeBlockStructureLabel})`"
+                :aria-expanded="gutterPaletteOpen"
+                :disabled="!blockMenuConvertActions.some(item => !item.disabled)"
+                title="Change block format"
+                @mousedown.prevent.stop
+                @click.stop="toggleGutterPalette"
               >
-                {{ activeBlockStructureLabel }}
-              </span>
+                {{ activeBlockStructureLabel }}<ChevronDownIcon class="h-3 w-3" aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 class="tomosona-block-control-btn"
@@ -1426,13 +1451,23 @@ defineExpose({
                 @mousedown.prevent.stop
                 @click.stop.prevent="toggleBlockMenu"
               >
-                <Bars3Icon class="tomosona-block-menu-icon" aria-hidden="true" />
+                <svg class="tomosona-block-menu-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <circle v-for="i in 6" :key="i" :cx="i % 2 ? 5 : 11" :cy="3 + 5 * Math.floor((i - 1) / 2)" r="1.3" />
+                </svg>
               </button>
             </div>
+            <EditorBlockFormatPalette
+              v-if="gutterPaletteOpen"
+              gutter
+              :actions="blockMenuConvertActions"
+              @close="gutterPaletteOpen = false"
+              @select="gutterPaletteOpen = false; onBlockMenuSelect($event)"
+            />
           </div>
 
           <EditorInlineFormatToolbar
-            :open="inlineFormatToolbar.formatToolbarOpen.value"
+            :open="inlineFormatToolbar.formatToolbarOpen.value && !gutterPaletteOpen && !blockMenuOpen"
+            :block-label="activeBlockStructureLabel"
             :left="inlineFormatToolbar.formatToolbarLeft.value"
             :top="inlineFormatToolbar.formatToolbarTop.value"
             :active-marks="{
@@ -1443,8 +1478,8 @@ defineExpose({
               code: inlineFormatToolbar.isMarkActive('code'),
               link: inlineFormatToolbar.isMarkActive('link')
             }"
-            :block-menu-actions="blockAndTable.blockMenuActions.value"
-            :block-menu-convert-actions="blockAndTable.blockMenuConvertActions.value"
+            :block-menu-actions="blockMenuActions"
+            :block-menu-convert-actions="blockMenuConvertActions"
             :link-popover-open="inlineFormatToolbar.linkPopoverOpen.value"
             :link-value="inlineFormatToolbar.linkValue.value"
             :link-error="inlineFormatToolbar.linkError.value"
@@ -1531,7 +1566,6 @@ defineExpose({
             :block-menu-x="blockMenuPos.x"
             :block-menu-y="blockMenuPos.y"
             :block-menu-actions="blockMenuActions"
-            :block-menu-convert-actions="blockMenuConvertActions"
             :table-toolbar-open="tableToolbarOpen"
             :table-toolbar-viewport-left="tableToolbarViewportLeft"
             :table-toolbar-viewport-top="tableToolbarViewportTop"

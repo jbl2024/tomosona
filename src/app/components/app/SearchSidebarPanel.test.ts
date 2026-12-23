@@ -35,7 +35,7 @@ function mountHarness() {
           workingFolderPath: '/vault',
           query: query.value,
           mode: 'hybrid',
-          modeOptions: [{ mode: 'hybrid', label: 'Hybrid' }],
+          modeOptions: [{ mode: 'lexical', label: 'Lexical' }],
           hasSearched: true,
           searchLoading: false,
           groupedResults: [{ path: '/vault/a.md', items: [{ path: '/vault/a.md', snippet: 'hello', score: 0.9 }] }],
@@ -58,6 +58,21 @@ describe('SearchSidebarPanel', () => {
     document.body.innerHTML = ''
     readPropertyKeys.mockClear()
     readPropertyValueSuggestions.mockClear()
+  })
+
+  it('keeps advanced filters behind Filters and groups matches by file', async () => {
+    const mounted = mountHarness()
+    expect(mounted.root.querySelectorAll('.search-quick-filter')).toHaveLength(2)
+    expect(mounted.root.textContent).toContain('1 match in 1 file')
+    const group = mounted.root.querySelector('details')!
+    group.querySelector('summary')?.click()
+    expect(group.open).toBe(false)
+    mounted.root.querySelector<HTMLButtonElement>('[aria-expanded].search-mode-chip')?.click()
+    await nextTick()
+    expect(mounted.root.textContent).toContain('Exact term')
+    mounted.root.querySelector<HTMLButtonElement>('.search-mode-chip[aria-pressed]')?.click()
+    expect(mounted.selectedModes).toEqual(['lexical'])
+    mounted.app.unmount()
   })
 
   it('renders property suggestions, quick filters, and searchable values', async () => {

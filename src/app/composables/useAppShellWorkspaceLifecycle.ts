@@ -99,9 +99,9 @@ export function useAppShellWorkspaceLifecycle(options: UseAppShellWorkspaceLifec
 
   watch(
     () => options.shellPort.workingFolderPath.value,
-    () => {
-      resetWorkspaceShellState()
-    }
+    resetWorkspaceShellState,
+    // Clear the previous root before the controller starts the new async scan.
+    { flush: 'sync' }
   )
 
   async function closeWorkspace() {

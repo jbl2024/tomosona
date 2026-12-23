@@ -69,6 +69,26 @@ describe('WorkspaceEntryModals', () => {
     vi.useRealTimers()
   })
 
+  it('keeps title and destination separate and blocks a folder-only submission', async () => {
+    const mounted = mountHarness()
+    await nextTick()
+    const title = mounted.root.querySelector<HTMLInputElement>('#new-file-input')!
+    const folder = mounted.root.querySelector<HTMLInputElement>('#new-file-folder')!
+    expect(title.value).toBe('test')
+    expect(folder.value).toBe('notes')
+    folder.value = 'My projects'
+    folder.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(mounted.newFilePath.value).toBe('My projects/test')
+    title.value = ''
+    title.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(mounted.events).not.toContain('keydown-file')
+    expect(folder.value).toBe('My projects')
+    mounted.app.unmount()
+  })
+
   it('emits new file modal interactions', async () => {
     const mounted = mountHarness()
     await nextTick()
@@ -94,9 +114,7 @@ describe('WorkspaceEntryModals', () => {
     const mounted = mountHarness()
     await nextTick()
 
-    const templateTrigger = Array.from(mounted.root.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Blank note')
-    )
+    const templateTrigger = mounted.root.querySelector<HTMLButtonElement>('#new-file-template-trigger')
     templateTrigger?.click()
     await nextTick()
 
@@ -163,9 +181,7 @@ describe('WorkspaceEntryModals', () => {
     const mounted = mountHarness()
     await nextTick()
 
-    const templateTrigger = Array.from(mounted.root.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Blank note')
-    )
+    const templateTrigger = mounted.root.querySelector<HTMLButtonElement>('#new-file-template-trigger')
     templateTrigger?.click()
     await nextTick()
 

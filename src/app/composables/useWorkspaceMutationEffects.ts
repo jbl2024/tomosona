@@ -95,8 +95,9 @@ export function useWorkspaceMutationEffects(options: UseWorkspaceMutationEffects
   }
 
   function enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
-    const run = mutationQueue.catch(() => undefined).then(task)
-    mutationQueue = run.then(() => undefined, () => undefined)
+    const run = mutationQueue.then(task)
+    // Absorb the failure here so the next mutation still runs, but log it first.
+    mutationQueue = run.then(() => undefined, (err) => { console.warn('[mutation-effects] mutation failed', err) })
     return run
   }
 

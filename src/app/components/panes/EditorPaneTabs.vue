@@ -586,6 +586,7 @@ onBeforeUnmount(() => {
         <ChevronDownIcon aria-hidden="true" />
       </button>
       <button
+        v-if="hasOtherPane"
         type="button"
         class="pane-tab-action"
         aria-label="Move active tab to the previous pane"
@@ -596,6 +597,7 @@ onBeforeUnmount(() => {
         <ArrowLeftIcon aria-hidden="true" />
       </button>
       <button
+        v-if="hasOtherPane"
         type="button"
         class="pane-tab-action"
         aria-label="Move active tab to the next pane"

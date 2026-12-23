@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
+  keyboard?: boolean
   className?: string
 }>(), {
   className: ''
@@ -9,14 +10,47 @@ withDefaults(defineProps<{
 
 const rootEl = ref<HTMLElement | null>(null)
 
+const emit = defineEmits<{ dismiss: [] }>()
+
+function enabledItems() {
+  return Array.from(rootEl.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+}
+
+function focusFirst() {
+  enabledItems()[0]?.focus({ preventScroll: true })
+}
+
+onMounted(() => {
+  if (props.keyboard && !rootEl.value?.closest('details:not([open])')) focusFirst()
+})
+
+function navigate(event: KeyboardEvent) {
+  if (!props.keyboard || event.defaultPrevented) return
+  const key = event.key
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape', 'Tab'].includes(key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (key === 'Escape' || key === 'Tab') {
+    emit('dismiss')
+    return
+  }
+  const items = enabledItems()
+  if (!items.length) return
+  const index = items.findIndex((item) => item === document.activeElement)
+  const next = key === 'Home' ? 0 : key === 'End' ? items.length - 1
+    : (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+  items[next]?.focus()
+}
+
 defineExpose({
   rootEl,
+  focusFirst,
   getRootEl: () => rootEl.value
 })
 </script>
 
 <template>
-  <div ref="rootEl" :class="['ui-menu', className]" role="menu">
+  <div ref="rootEl" :class="['ui-menu', className]" role="menu" :data-menu-keyboard="keyboard || undefined" @keydown="navigate">
     <slot />
   </div>
 </template>

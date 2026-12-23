@@ -7,6 +7,7 @@ import {
   useTextareaBlockCursor,
   resolveTextareaBlockCursorOptions
 } from '../../../composables/useTextareaBlockCursor'
+import { requestRaf } from '../../../../../shared/lib/raf'
 import {
   BeakerIcon,
   BugAntIcon,
@@ -104,9 +105,6 @@ function autosizeTextarea(textarea: HTMLTextAreaElement) {
 
 function scheduleAutosize() {
   void nextTick().then(() => {
-    const requestRaf = typeof requestAnimationFrame === 'function'
-      ? requestAnimationFrame
-      : (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 16)
     requestRaf(() => {
       const textarea = textareaEl.value
       if (!textarea) return

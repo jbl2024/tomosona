@@ -15,47 +15,53 @@ import { clampEditorZoom } from '../lib/appShellPersistence'
 export type UseAppShellChromeRuntimeOptions = {
   editorRef: Readonly<Ref<EditorPaneGridExposed | null>>
   editorZoom: Ref<number>
-  overflowMenuOpen: Ref<boolean>
   closeHistoryMenu: () => void
-  closeOverflowMenu: () => void
   openDesignSystemDebugModal: () => void
   showDebugTools: boolean
   syncEditorZoom: (getZoom?: () => number) => void
 }
 
 /**
- * Owns resize state and a small set of overflow/zoom wrappers for the shell
+ * Owns resize and overflow state and a small set of zoom wrappers for the shell
  * chrome. The composable only coordinates UI state and delegates actual zoom
  * persistence to the existing shell persistence helper.
  */
 export function useAppShellChromeRuntime(options: UseAppShellChromeRuntimeOptions) {
+  const overflowMenuOpen = ref(false)
+
+  function closeOverflowMenu() {
+    overflowMenuOpen.value = false
+  }
+
   const resizeState = ref<{
     side: 'left' | 'right'
     startX: number
     startWidth: number
+    limit: number
   } | null>(null)
   const leftPaneWidth = ref(290)
   const rightPaneWidth = ref(300)
 
-  function beginResize(side: 'left' | 'right', event: MouseEvent) {
+  function beginResize(side: 'left' | 'right', event: MouseEvent, limit = Infinity) {
     event.preventDefault()
     resizeState.value = {
       side,
       startX: event.clientX,
+      limit,
       startWidth: side === 'left' ? leftPaneWidth.value : rightPaneWidth.value
     }
   }
 
   function onPointerMove(event: MouseEvent) {
     if (!resizeState.value) return
-    const { side, startWidth, startX } = resizeState.value
+    const { side, startWidth, startX, limit } = resizeState.value
     const delta = event.clientX - startX
 
     if (side === 'left') {
-      leftPaneWidth.value = Math.min(420, Math.max(180, startWidth + delta))
+      leftPaneWidth.value = Math.min(420, limit, Math.max(180, startWidth + delta))
       return
     }
-    rightPaneWidth.value = Math.min(560, Math.max(220, startWidth - delta))
+    rightPaneWidth.value = Math.min(560, limit, Math.max(220, startWidth - delta))
   }
 
   function stopResize() {
@@ -64,15 +70,15 @@ export function useAppShellChromeRuntime(options: UseAppShellChromeRuntimeOption
 
   function toggleOverflowMenu() {
     options.closeHistoryMenu()
-    if (!options.overflowMenuOpen.value) {
+    if (!overflowMenuOpen.value) {
       options.syncEditorZoom()
     }
-    options.overflowMenuOpen.value = !options.overflowMenuOpen.value
+    overflowMenuOpen.value = !overflowMenuOpen.value
   }
 
   function openDesignSystemDebugFromOverflow() {
     if (!options.showDebugTools) return
-    options.closeOverflowMenu()
+    closeOverflowMenu()
     options.openDesignSystemDebugModal()
   }
 
@@ -115,6 +121,8 @@ export function useAppShellChromeRuntime(options: UseAppShellChromeRuntimeOption
   }
 
   return {
+    overflowMenuOpen,
+    closeOverflowMenu,
     resizeState,
     leftPaneWidth,
     rightPaneWidth,

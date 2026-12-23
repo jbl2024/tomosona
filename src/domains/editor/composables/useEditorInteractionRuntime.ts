@@ -177,7 +177,7 @@ export function useEditorInteractionRuntime(options: UseEditorInteractionRuntime
     emitOutline: (payload) => {
       editorPort.emitOutline(payload.headings)
     },
-    parseOutlineFromDoc: () => navigation.parseOutlineFromDoc()
+    parseOutlineFromDoc: () => navigation.parseOutlineFromDoc(true)
   })
 
   const wikilinkDataSource = useEditorWikilinkDataSource({
@@ -338,6 +338,7 @@ export function useEditorInteractionRuntime(options: UseEditorInteractionRuntime
     updateTableToolbar: () => chromePort.toolbars.updateTableToolbar(),
     syncWikilinkUiFromPluginState: wikilinkOverlay.syncWikilinkUiFromPluginState,
     captureCaret: caretOutline.captureCaret,
+    onOutlineSelection: caretOutline.emitOutlineSoon,
     shouldCaptureCaret: shouldCaptureCaretForActiveEditor,
     updateFormattingToolbar: () => {
       chromePort.toolbars.updateFormattingToolbar()

@@ -11,6 +11,7 @@ import {
   useTextareaBlockCursor,
   resolveTextareaBlockCursorOptions
 } from '../../../composables/useTextareaBlockCursor'
+import { requestRaf } from '../../../../../shared/lib/raf'
 
 const INDENT = '  '
 // xml grammar is registered lazily on mount; until then the source falls back
@@ -104,11 +105,6 @@ function applyCaretPosition(options?: { placeCaretAtEnd?: boolean; placeCaretIns
   }
 }
 
-function requestAnimationFrameLike(callback: FrameRequestCallback) {
-  if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(callback)
-  return window.setTimeout(() => callback(performance.now()), 16)
-}
-
 function focusSourceTextarea(options?: { placeCaretAtEnd?: boolean; placeCaretInsideTemplate?: boolean }, remainingAttempts = 8) {
   if (!showSource.value) {
     pendingSourceFocusOptions = null
@@ -132,7 +128,7 @@ function focusSourceTextarea(options?: { placeCaretAtEnd?: boolean; placeCaretIn
     pendingSourceFocusOptions = null
     return
   }
-  requestAnimationFrameLike(() => focusSourceTextarea(options, remainingAttempts - 1))
+  requestRaf(() => focusSourceTextarea(options, remainingAttempts - 1))
 }
 
 function scheduleSourceFocus(options?: { placeCaretAtEnd?: boolean; placeCaretInsideTemplate?: boolean }) {

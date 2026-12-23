@@ -1,3 +1,4 @@
+/** Coordinates shell boot and cross-domain workspace effects; utility modals own their state. */
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 import type { PathMove } from '../../shared/api/apiTypes'
 
@@ -26,19 +27,16 @@ type RootIndexingPort = {
   openIndexStatusModal: () => void
   closeIndexStatusModal: () => void
   onIndexPrimaryAction: () => Promise<void>
-  rebuildIndex: () => Promise<void>
 }
 
 type RootModalPort = {
   rememberFocusBeforeModalOpen: () => void
   restoreFocusAfterModalClose: () => void
-  spellcheckDictionaryModalVisible: Ref<boolean>
   toggleSpellcheckEnabled: () => void
 }
 
 type RootSurfacePort = {
   overflowMenuOpen: Readonly<Ref<boolean>>
-  closeOverflowMenu: () => void
   onGlobalPointerDownInternal: (event: MouseEvent, overflowMenuOpen: boolean) => void
   openPathExternal: (path: string) => Promise<void>
   convertMarkdownToWord: (path: string) => Promise<string>
@@ -50,7 +48,6 @@ type RootFilesystemPort = {
   notifyError: (message: string) => void
   notifySuccess: (message: string) => void
   notifyInfo: (message: string) => void
-  hasWorkspace: Readonly<Ref<boolean>>
 }
 
 type RootExplorerPort = {
@@ -94,23 +91,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     })
   }
 
-  function openSpellcheckDictionaryModal() {
-    if (!options.filesystem.hasWorkspace.value) {
-      options.filesystem.notifyError('Open a workspace first.')
-      return false
-    }
-    options.modal.rememberFocusBeforeModalOpen()
-    options.modal.spellcheckDictionaryModalVisible.value = true
-    return true
-  }
-
-  function closeSpellcheckDictionaryModal() {
-    options.modal.spellcheckDictionaryModalVisible.value = false
-    void nextTick(() => {
-      options.modal.restoreFocusAfterModalClose()
-    })
-  }
-
   function onIndexPrimaryAction() {
     return (async () => {
       const shouldReloadFiles = !options.indexing.indexRunning.value
@@ -118,14 +98,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
       if (shouldReloadFiles) {
         await options.reloadAllFiles()
       }
-    })()
-  }
-
-  function rebuildIndexFromOverflow() {
-    options.surface.closeOverflowMenu()
-    return (async () => {
-      await options.indexing.rebuildIndex()
-      await options.reloadAllFiles()
     })()
   }
 
@@ -207,10 +179,6 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     return true
   }
 
-  function openSpellcheckDictionaryFromPalette() {
-    return openSpellcheckDictionaryModal()
-  }
-
   watch(
     () => options.indexing.indexStatusModalVisible.value,
     (visible) => {
@@ -233,10 +201,7 @@ export function useAppShellRootWorkflow(options: RootOptions) {
   return {
     openIndexStatusModal,
     closeIndexStatusModal,
-    openSpellcheckDictionaryModal,
-    closeSpellcheckDictionaryModal,
     onIndexPrimaryAction,
-    rebuildIndexFromOverflow,
     onGlobalPointerDown,
     onExplorerError,
     onExplorerSelection,
@@ -250,6 +215,5 @@ export function useAppShellRootWorkflow(options: RootOptions) {
     openActiveNoteHistory,
     onOutlineHeadingClick,
     toggleSpellcheckFromPalette,
-    openSpellcheckDictionaryFromPalette
   }
 }

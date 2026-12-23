@@ -362,3 +362,129 @@ pub(crate) fn list_markdown_files_via_find(root: &Path) -> Result<Vec<PathBuf>> 
     walk(root, root, &mut files)?;
     Ok(files)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn ensure_index_schema_creates_tables_on_in_memory_db() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_index_schema(&conn).unwrap();
+        // The chunks table must exist after schema initialization.
+        let table_exists: bool = conn
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='chunks'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(table_exists, "chunks table should exist after ensure_index_schema");
+    }
+
+    #[test]
+    fn ensure_index_schema_is_idempotent() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_index_schema(&conn).unwrap();
+        // Running again must not fail (migration-safe).
+        ensure_index_schema(&conn).unwrap();
+    }
+
+    #[test]
+    fn ensure_index_schema_migrates_legacy_db_and_keeps_index_usable() {
+        let conn = Connection::open_in_memory().unwrap();
+        // Simulate a v3 database: same lexical table structure as today (the
+        // migration does CREATE TABLE IF NOT EXISTS, so legacy tables must
+        // already match), with existing indexed data and version = 3.
+        conn.execute_batch(
+            r#"
+            CREATE TABLE internal_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO internal_meta (key, value) VALUES ('index_schema_version', '3');
+            CREATE TABLE chunks (
+              id INTEGER PRIMARY KEY,
+              path TEXT NOT NULL,
+              chunk_ord INTEGER NOT NULL DEFAULT 0,
+              anchor TEXT NOT NULL DEFAULT '',
+              text TEXT NOT NULL,
+              content_hash TEXT NOT NULL DEFAULT '',
+              mtime INTEGER NOT NULL DEFAULT 0,
+              UNIQUE(path, chunk_ord)
+            );
+            INSERT INTO chunks (path, chunk_ord, anchor, text) VALUES ('legacy.md', 0, 'sec', 'legacy zebra content');
+            "#,
+        )
+        .unwrap();
+
+        // Run migration to the current schema version.
+        ensure_index_schema(&conn).unwrap();
+
+        // Schema version must have advanced to the current version.
+        let version: i64 = conn
+            .query_row(
+                "SELECT value FROM internal_meta WHERE key = 'index_schema_version'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(version, crate::INDEX_SCHEMA_VERSION);
+
+        // Legacy data must survive the migration.
+        let legacy_text: String = conn
+            .query_row(
+                "SELECT text FROM chunks WHERE path = 'legacy.md'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_text, "legacy zebra content");
+
+        // The migrated schema must be usable by the indexer: insert a new
+        // conforming row (all current columns) — this fails if any column
+        // like chunk_ord is missing.
+        conn.execute(
+            "INSERT INTO chunks (path, chunk_ord, anchor, text, content_hash, mtime) VALUES ('new.md', 0, 'h', 'fresh quokka text', 'abc', 123)",
+            [],
+        )
+        .unwrap();
+
+        // FTS search must work on the migrated DB (triggers populate chunks_fts).
+        let fts_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH 'quokka'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(fts_count, 1, "FTS search must find the post-migration row");
+    }
+
+    #[test]
+    fn min_max_normalize_scales_to_zero_one_range() {
+        let values = vec![10.0, 20.0, 30.0];
+        let normalized = min_max_normalize(&values);
+        assert_eq!(normalized, vec![0.0, 0.5, 1.0]);
+    }
+
+    #[test]
+    fn min_max_normalize_handles_single_value() {
+        // Single value: min == max, so the function maps it to 1.0 (avoids div-by-zero).
+        let normalized = min_max_normalize(&[42.0]);
+        assert_eq!(normalized, vec![1.0]);
+    }
+
+    #[test]
+    fn min_max_normalize_handles_empty_input() {
+        assert!(min_max_normalize(&[]).is_empty());
+    }
+
+    #[test]
+    fn rebuild_result_serializes() {
+        let result = RebuildIndexResult { indexed_files: 5, canceled: false };
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains("indexed_files"));
+        assert!(json.contains("5"));
+    }
+}

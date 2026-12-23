@@ -43,7 +43,6 @@ describe('EditorContextOverlays', () => {
           blockMenuX: 1,
           blockMenuY: 2,
           blockMenuActions: [],
-          blockMenuConvertActions: [],
           tableToolbarOpen: true,
           tableToolbarViewportLeft: 1,
           tableToolbarViewportTop: 2,

@@ -14,7 +14,8 @@ describe('useBlockMenuControls', () => {
         heading1: 'Heading 1',
         quote: 'Quote'
       } as never,
-      target
+      target,
+      selectionTargets: ref([])
     })
 
     target.value = {
@@ -29,6 +30,9 @@ describe('useBlockMenuControls', () => {
     expect(controls.actions.value.some((item) => item.id === 'delete' && item.disabled === false)).toBe(true)
     expect(controls.actions.value.some((item) => item.id === 'move_up' && item.disabled === true)).toBe(true)
     expect(controls.convertActions.value).toHaveLength(3)
+    expect(controls.convertActions.value.filter(item => item.active).map(item => item.turnIntoType)).toEqual(['paragraph'])
+    target.value = { ...target.value, nodeType: 'heading', attrs: { level: 1 } }
+    expect(controls.convertActions.value.filter(item => item.active).map(item => item.turnIntoType)).toEqual(['heading1'])
     expect(controls.convertActions.value.some((item) => item.id === 'turn_into:quote' && item.label === 'Quote')).toBe(true)
   })
 })

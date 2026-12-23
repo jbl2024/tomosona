@@ -1,5 +1,60 @@
 # Changelog
 
+## [20261223.1] - 2026-12-23
+
+### Added
+- feat(workspace): simplify note creation, navigation and editing controls (ec3fd895)
+- feat(shell): streamline navigation, universal search and adaptive panels (b71d9ea0)
+- feat(editor): add shared block format palette to selection toolbar and gutter (5bee77fb)
+
+### Changed
+- perf(startup): defer editor loading and move spellcheck and workspace scans off the UI thread (c56f3099)
+- perf(editor): reuse ruler markers, cache coordinates and defer layout during typing (7da22fe7)
+- perf(editor): skip list scans and update search incrementally during typing (c62f4462)
+- perf(editor): skip redundant ruler rebuilds and batch geometry reads (e0084227)
+
+## [20261208.1] - 2026-12-08
+
+### Added
+- feat(theme): add Newspaper theme and refine editor presentation (a92c9366)
+
+## [20261206.5] - 2026-12-06
+
+### Fixed
+- fix(fs): deduplicate is_windows_hidden and drop dead FILE_ATTRIBUTE_HIDDEN from fs_ops (c2a562db)
+
+## [20261206.4] - 2026-12-06
+
+### Changed
+- refactor(fs): finish responsibility split of fs_ops and fs_preview (4f706641)
+- chore(lint): remove unused Rust imports (707ab94f)
+- docs(openspec): finalize and archive codebase quality refactoring (9ff7ec45)
+- refactor(app): move dictionary modal lifecycle into utility controller (dd90eed6)
+- refactor(app): move overflow and zoom state into controllers (e6f6369c)
+- refactor(app): move shell state into workflow controllers (f231c29f)
+- refactor(app): extract palette routing and protection status (9350a30a)
+- refactor(app): consolidate workspace entry form workflows (9b466bfb)
+- refactor: improve codebase structure and test coverage (70b25b2b)
+
+## [20261206.3] - 2026-12-06
+
+### Changed
+- style(editor): reduce editable blank line height (3801dcd1)
+
+### Fixed
+- fix(editor): keep block cursor full size on compact empty lines (d740b2f7)
+- fix(editor): open linked notes at the first paragraph (66591207)
+- fix(editor): reset holder scroll to top when opening a not-yet-loaded file via link (06f39f0e)
+
+## [20261206.2] - 2026-12-06
+
+### Added
+- feat(preview): paginate docx preview into sheets using the document page size (599c1a8f)
+
+### Fixed
+- fix(preview): neutralize pandoc template body styles and tighten page margins (11531369)
+- fix(preview): render pandoc/docx preview as a white page with normal line spacing (d9620d36)
+
 ## [20261206.1] - 2026-12-06
 
 ### Fixed

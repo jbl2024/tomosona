@@ -30,6 +30,7 @@ export type EditorPaneGridExposed = {
   isActiveEditorSourceSurface: () => boolean
   setActiveMarkdownSourceMode: (enabled: boolean) => Promise<void>
   revealSnippet: (snippet: string) => Promise<boolean>
+  focusProperty: (key: string) => void
   revealOutlineHeading: (index: number) => Promise<void>
   revealAnchor: (anchor: WikilinkAnchor) => Promise<boolean>
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => void
@@ -65,6 +66,7 @@ type EditorViewExposed = {
   focusEditor: () => void
   openNoteHistory: () => Promise<void>
   revealSnippet: (snippet: string) => Promise<boolean>
+  focusProperty: (key: string) => void
   revealOutlineHeading: (index: number) => Promise<void>
   revealAnchor: (anchor: WikilinkAnchor) => Promise<boolean>
   navigateSignal: (kind: EditorSignalKind, direction: EditorSignalDirection) => void
@@ -108,7 +110,7 @@ const props = defineProps<{
   openLinkTarget: (target: string) => Promise<boolean>
   spellcheckEnabled?: boolean
   rulerVisible?: boolean
-  cursorStyle?: 'block' | 'bar' | 'underline'
+  cursorStyle?: 'block' | 'bar' | 'thick-bar' | 'underline'
   cursorBlink?: boolean
   workspacePath: string
   launchpad: AppShellLaunchpadViewModel
@@ -178,15 +180,15 @@ const hasRowSplit = computed(() => paneList.value.length >= 3)
 
 const gridColumns = computed(() => {
   if (!hasColumnSplit.value) return '1fr'
-  const a = `${columnSplitRatio.value}%`
-  const b = `${100 - columnSplitRatio.value}%`
+  const a = `minmax(0, ${columnSplitRatio.value}fr)`
+  const b = `minmax(0, ${100 - columnSplitRatio.value}fr)`
   return `${a} ${RESIZER_TRACK_PX}px ${b}`
 })
 
 const gridRows = computed(() => {
   if (!hasRowSplit.value) return '1fr'
-  const a = `${rowSplitRatio.value}%`
-  const b = `${100 - rowSplitRatio.value}%`
+  const a = `minmax(0, ${rowSplitRatio.value}fr)`
+  const b = `minmax(0, ${100 - rowSplitRatio.value}fr)`
   return `${a} ${RESIZER_TRACK_PX}px ${b}`
 })
 
@@ -412,6 +414,7 @@ defineExpose<EditorPaneGridExposed>({
   isActiveEditorSourceSurface,
   setActiveMarkdownSourceMode,
   revealSnippet,
+  focusProperty: (key: string) => ensureCall((editor) => editor.focusProperty(key), undefined),
   revealOutlineHeading,
   revealAnchor,
   navigateSignal,
@@ -496,6 +499,7 @@ onBeforeUnmount(() => {
             mode: workspacePath ? 'workspace-launchpad' : 'no-workspace',
             workspaceLabel: launchpad.workspaceLabel,
             recentWorkspaces: launchpad.recentWorkspaces,
+            favorites: launchpad.favorites,
             recentViewedNotes: launchpad.recentViewedNotes,
             recentUpdatedNotes: launchpad.recentUpdatedNotes,
             showWizardAction: launchpad.showWizardAction
@@ -566,6 +570,7 @@ onBeforeUnmount(() => {
 }
 
 .editor-pane {
+  container: editor-pane / inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;

@@ -10,7 +10,6 @@ defineProps<{
   blockMenuX: number
   blockMenuY: number
   blockMenuActions: BlockMenuActionItem[]
-  blockMenuConvertActions: BlockMenuActionItem[]
   tableToolbarOpen: boolean
   tableToolbarViewportLeft: number
   tableToolbarViewportTop: number
@@ -37,7 +36,6 @@ const emit = defineEmits<{
         :open="blockMenuOpen"
         :index="blockMenuIndex"
         :actions="blockMenuActions"
-        :convert-actions="blockMenuConvertActions"
         @menu-el="emit('block:menuEl', $event)"
         @update:index="emit('block:updateIndex', $event)"
         @select="emit('block:select', $event)"

@@ -950,6 +950,15 @@ describe('EditorPaneTabs', () => {
     mounted.app.unmount()
   })
 
+  it('hides pane movement controls when only one pane is open', () => {
+    const mounted = mountTabs({
+      id: 'pane-1', activeTabId: 'doc-1', openTabs: [documentTab('doc-1', '/vault/a.md')],
+      activePath: '/vault/a.md', recentTabIds: []
+    })
+    expect(mounted.root.querySelectorAll('.pane-tab-action')).toHaveLength(1)
+    mounted.app.unmount()
+  })
+
   it('names the strip controls explicitly and keeps the close variants out of the strip', async () => {
     const mounted = mountTabs({
       id: 'pane-1',
@@ -957,7 +966,7 @@ describe('EditorPaneTabs', () => {
       openTabs: [documentTab('doc-1', '/vault/a.md'), documentTab('doc-2', '/vault/b.md')],
       activePath: '/vault/a.md',
       recentTabIds: []
-    })
+    }, { paneCount: 2 })
 
     const actions = Array.from(mounted.root.querySelectorAll<HTMLButtonElement>('.pane-tab-action'))
     expect(actions.map((action) => action.getAttribute('aria-label'))).toEqual([

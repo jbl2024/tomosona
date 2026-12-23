@@ -60,6 +60,28 @@ describe('QuickOpenModal', () => {
     document.body.innerHTML = ''
   })
 
+  it('preserves the visible query while switching scope and clears an empty filter with Backspace', async () => {
+    const mounted = mountHarness({ query: 'hello', isActionMode: false })
+    const input = mounted.root.querySelector('input')!
+    const filters = mounted.root.querySelectorAll<HTMLButtonElement>('.search-filters button')
+    expect(Array.from(filters, (button) => button.textContent)).toEqual(['All', 'Notes', 'Content', 'Commands'])
+    for (const [index, raw] of ['hello', ':hello', '#hello', '>hello'].entries()) {
+      filters[index].click()
+      await nextTick()
+      expect(mounted.query.value).toBe(raw)
+      expect(input.value).toBe('hello')
+      expect(document.activeElement).toBe(input)
+      expect(filters[index].getAttribute('aria-pressed')).toBe('true')
+    }
+    input.value = ''
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(mounted.query.value).toBe('>')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }))
+    expect(mounted.query.value).toBe('')
+    mounted.app.unmount()
+  })
+
   it('emits query updates and action selections', async () => {
     const mounted = mountHarness({ isActionMode: true })
     const sectionTitles = Array.from(mounted.root.querySelectorAll('.modal-section-title')).map((node) => node.textContent?.trim())
@@ -167,6 +189,17 @@ describe('QuickOpenModal universal palette rendering', () => {
     const createRow = mounted.root.querySelector<HTMLButtonElement>('.palette-row')
     createRow?.click()
     expect(mounted.selections).toEqual([{ kind: 'create', title: 'xyzabc' }])
+    mounted.app.unmount()
+  })
+
+  it('labels root notes even when the path is empty', () => {
+    const mounted = mountPaletteHarness({
+      categories: [{
+        id: 'notes', label: 'Notes', startIndex: 0,
+        results: [{ kind: 'note', path: '/vault/alpha.md', title: 'alpha', folder: '', matchKind: 'exact' }]
+      }]
+    })
+    expect(mounted.root.querySelector('.note-result .palette-row-meta')?.textContent).toBe('Root')
     mounted.app.unmount()
   })
 

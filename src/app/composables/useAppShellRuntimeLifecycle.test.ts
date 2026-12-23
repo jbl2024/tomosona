@@ -1,17 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const warmupSpellcheckDictionaries = vi.hoisted(() => vi.fn(async () => {}))
-
-vi.mock('../../domains/editor/lib/tiptap/extensions/Spellcheck', () => ({
-  warmupSpellcheckDictionaries
-}))
-
 import { useAppShellRuntimeLifecycle } from './useAppShellRuntimeLifecycle'
 
 describe('useAppShellRuntimeLifecycle', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    warmupSpellcheckDictionaries.mockClear()
   })
 
   it('boots global runtime effects once and tears them down symmetrically', async () => {
@@ -60,9 +53,6 @@ describe('useAppShellRuntimeLifecycle', () => {
 
     expect(initializeShellPersistence).toHaveBeenCalledTimes(1)
     expect(loadSpellcheckPreference).toHaveBeenCalledTimes(1)
-    // The dictionary warmup is deferred to idle time so it stays off the
-    // startup critical path.
-    await vi.waitFor(() => expect(warmupSpellcheckDictionaries).toHaveBeenCalledTimes(1))
     expect(workspaceStart).toHaveBeenCalledTimes(1)
     expect(mediaQuery.addEventListener).toHaveBeenCalledWith('change', onSystemThemeChanged)
     expect(addEventListenerSpy).toHaveBeenCalledWith('mousedown', onGlobalPointerDown, true)

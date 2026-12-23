@@ -107,7 +107,12 @@ export function useEditorPathWatchers(options: UseEditorPathWatchersOptions) {
       if (nextSession?.isLoaded) {
         options.focusLoadedSession?.(nextPath)
       }
-      if (nextSession?.isLoaded && options.holder.value && typeof nextSession.scrollTop === 'number') {
+      // Restore for fresh sessions too, not only loaded ones: the holder is
+      // shared across tabs, so a newly opened file would otherwise inherit the
+      // outgoing file's scroll offset (e.g. its bottom) until the async load
+      // finishes. A fresh session starts at scrollTop 0; a pane-move handoff is
+      // applied inside loadCurrentFile, whose end-of-load restore then wins.
+      if (nextSession && options.holder.value && typeof nextSession.scrollTop === 'number') {
         restoreScrollWithAnchor(nextSession.editor, options.holder.value, nextSession.scrollAnchor ?? null, nextSession.scrollTop)
       }
       await options.loadCurrentFile(nextPath, { requestId })

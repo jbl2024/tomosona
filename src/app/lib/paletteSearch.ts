@@ -13,6 +13,18 @@
  * note, current folder, then path for stable ordering.
  */
 
+/** Shared filters for the search field and the ranked result model. */
+export const palettePrefixes = { universal: '', notes: ':', content: '#', commands: '>', help: '?' } as const
+
+/** Separates a leading shortcut such as ">open" from the editable query. */
+export function parsePaletteQuery(query: string) {
+  const raw = query.trimStart()
+  const modes = Object.keys(palettePrefixes) as Array<keyof typeof palettePrefixes>
+  const mode = modes.find((key) => palettePrefixes[key] === raw[0]) ?? 'universal'
+  const prefix = palettePrefixes[mode]
+  return { mode, prefix, text: prefix ? raw.slice(1) : query }
+}
+
 /** Normalizes text for comparison: lowercase, accents folded (NFD strip). */
 export function normalizePaletteText(value: string): string {
   return value

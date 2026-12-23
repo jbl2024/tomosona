@@ -23,7 +23,7 @@ describe('App theme contracts', () => {
     expect(rightPaneSource).not.toContain('.ide-root.dark .pane-card')
 
     expect(overflowMenuSource).toContain('UiMenu')
-    expect(overflowMenuSource).toContain('Theme picker')
+    expect(overflowMenuSource).toContain('Appearance')
     expect(overflowMenuSource).not.toContain(':global(.ide-root.dark)')
 
     expect(multiPaneMenuSource).toContain('UiMenu')

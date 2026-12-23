@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Bars3Icon, ClipboardDocumentIcon, CodeBracketIcon, LinkIcon } from '@heroicons/vue/24/outline'
+import { ChevronDownIcon, EllipsisHorizontalIcon, CodeBracketIcon, LinkIcon } from '@heroicons/vue/24/outline'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import EditorBlockFormatPalette from './EditorBlockFormatPalette.vue'
 import EditorBlockMenu from './EditorBlockMenu.vue'
 import type { BlockMenuActionItem } from '../../lib/tiptap/blockMenu/types'
 import type { InlineFormatMark, InlineFormatMarkOrLink } from '../../composables/useInlineFormatToolbar'
@@ -27,6 +28,7 @@ const props = defineProps<{
   left: number
   top: number
   activeMarks: Record<InlineFormatMarkOrLink, boolean>
+  blockLabel: string
   blockMenuActions: BlockMenuActionItem[]
   blockMenuConvertActions: BlockMenuActionItem[]
   linkPopoverOpen: boolean
@@ -54,7 +56,13 @@ const linkInputEl = ref<HTMLInputElement | null>(null)
 const blockMenuButtonEl = ref<HTMLButtonElement | null>(null)
 const blockMenuLeft = ref(0)
 const blockMenuTop = ref(0)
-const copyMenuOpen = ref(false)
+const paletteOpen = ref(false)
+const secondaryMenuEl = ref<HTMLDivElement | null>(null)
+const copyFormats = [
+  { id: 'markdown', label: 'Markdown' },
+  { id: 'html', label: 'HTML' },
+  { id: 'plain', label: 'Plain text' }
+] as const
 const blockMenuOpen = ref(false)
 const blockMenuIndex = ref(0)
 let toolbarResizeObserver: ResizeObserver | null = null
@@ -82,8 +90,9 @@ watch(
   () => props.open,
   (open) => {
     if (!open) {
-      copyMenuOpen.value = false
+      paletteOpen.value = false
       blockMenuOpen.value = false
+      toolbarResizeObserver?.disconnect()
       emit('measure', { height: 0, width: 0 })
       return
     }
@@ -103,10 +112,31 @@ watch(
   () => props.linkPopoverOpen,
   (open) => {
     if (!open) return
-    copyMenuOpen.value = false
+    paletteOpen.value = false
     blockMenuOpen.value = false
   }
 )
+
+function closeSecondaryMenu(event: Event) {
+  if (event instanceof KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+  } else if (event.target instanceof Node) {
+    if (secondaryMenuEl.value?.contains(event.target) || blockMenuButtonEl.value?.contains(event.target)) return
+  }
+  blockMenuOpen.value = false
+}
+
+watch(blockMenuOpen, (open, _, onCleanup) => {
+  if (!open) return
+  document.addEventListener('pointerdown', closeSecondaryMenu, true)
+  window.addEventListener('keydown', closeSecondaryMenu, true)
+  onCleanup(() => {
+    document.removeEventListener('pointerdown', closeSecondaryMenu, true)
+    window.removeEventListener('keydown', closeSecondaryMenu, true)
+  })
+})
 
 function onViewportChange() {
   if (!blockMenuOpen.value) return
@@ -142,7 +172,7 @@ function onLinkInputKeydown(event: KeyboardEvent) {
 
 function onCopyAs(format: 'markdown' | 'html' | 'plain') {
   emit('copy-as', format)
-  copyMenuOpen.value = false
+  blockMenuOpen.value = false
 }
 
 function closeLinkPopoverIfOpen() {
@@ -150,15 +180,10 @@ function closeLinkPopoverIfOpen() {
   emit('cancel-link')
 }
 
-function onToggleCopyMenu() {
-  if (copyMenuOpen.value) {
-    copyMenuOpen.value = false
-    return
-  }
-
+function openPalette() {
   blockMenuOpen.value = false
   closeLinkPopoverIfOpen()
-  copyMenuOpen.value = true
+  paletteOpen.value = true
 }
 
 function onToggleBlockMenu() {
@@ -167,7 +192,7 @@ function onToggleBlockMenu() {
     return
   }
 
-  copyMenuOpen.value = false
+  paletteOpen.value = false
   closeLinkPopoverIfOpen()
   blockMenuIndex.value = 0
   blockMenuOpen.value = true
@@ -182,7 +207,7 @@ function positionBlockMenu() {
 
   const viewportPadding = 8
   const menuWidth = 256
-  const menuHeight = 360
+  const menuHeight = secondaryMenuEl.value?.offsetHeight || 380
   const rect = button.getBoundingClientRect()
 
   let left = rect.right - menuWidth
@@ -203,6 +228,7 @@ function positionBlockMenu() {
 }
 
 function onSelectBlockAction(item: BlockMenuActionItem) {
+  paletteOpen.value = false
   emit('select-block-action', item)
   blockMenuOpen.value = false
 }
@@ -212,181 +238,174 @@ function onSelectBlockAction(item: BlockMenuActionItem) {
   <div
     ref="toolbarEl"
     v-if="open"
-    class="inline-format-toolbar absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-md border p-1"
+    class="inline-format-toolbar absolute z-40 -translate-x-1/2 -translate-y-full rounded-lg border p-1"
     :style="{ left: `${left}px`, top: `${top}px` }"
   >
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="bold"
-      :class="activeMarks.bold ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('toggle-mark', 'bold')"
-    >
-      B
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs italic transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="italic"
-      :class="activeMarks.italic ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('toggle-mark', 'italic')"
-    >
-      I
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs line-through transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="strike"
-      :class="activeMarks.strike ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('toggle-mark', 'strike')"
-    >
-      S
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs underline transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="underline"
-      :class="activeMarks.underline ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('toggle-mark', 'underline')"
-    >
-      U
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="code"
-      aria-label="Code"
-      title="Code"
-      :class="activeMarks.code ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('toggle-mark', 'code')"
-    >
-      <CodeBracketIcon class="h-4 w-4" />
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-semibold transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="unai"
-      aria-label="UnAI: simplify typography"
-      title="UnAI: replace smart punctuation"
-      @mousedown.prevent
-      @click="emit('unai')"
-    >
-      UnAI
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-mono transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="wikilink"
-      aria-label="Wikilink"
-      title="Wikilink"
-      @mousedown.prevent
-      @click="emit('wrap-wikilink')"
-    >
-      [[ ]]
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="extract-note"
-      aria-label="Extract selection into note"
-      title="Extract selection into note"
-      @mousedown.prevent
-      @click="emit('extract-note')"
-    >
-      Note
-    </button>
-    <button
-      type="button"
-      class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-      data-action="link"
-      aria-label="Link"
-      title="Link"
-      :class="activeMarks.link ? 'inline-format-toolbar-btn--active' : ''"
-      @mousedown.prevent
-      @click="emit('open-link')"
-    >
-      <LinkIcon class="h-4 w-4" />
-    </button>
-    <div class="relative">
+    <EditorBlockFormatPalette
+      v-if="paletteOpen"
+      :actions="blockMenuConvertActions"
+      @close="paletteOpen = false"
+      @select="onSelectBlockAction"
+    />
+    <div v-else class="format-actions">
+      <template v-if="blockLabel && blockMenuConvertActions.some(item => !item.disabled)">
+        <button
+          type="button"
+          class="inline-format-toolbar-btn inline-flex items-center gap-1 rounded-md px-2 text-xs font-medium"
+          data-action="block-format-toggle"
+          :aria-label="`Change block format (${blockLabel})`"
+          title="Change block format"
+          @mousedown.prevent
+          @click="openPalette"
+        >
+          {{ blockLabel }} <ChevronDownIcon class="h-3 w-3" />
+        </button>
+        <span class="divider" aria-hidden="true" />
+      </template>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-bold transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="bold"
+        :class="activeMarks.bold ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('toggle-mark', 'bold')"
+      >
+        B
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs italic transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="italic"
+        :class="activeMarks.italic ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('toggle-mark', 'italic')"
+      >
+        I
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs underline transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="underline"
+        :class="activeMarks.underline ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('toggle-mark', 'underline')"
+      >
+        U
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs line-through transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="strike"
+        :class="activeMarks.strike ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('toggle-mark', 'strike')"
+      >
+        S
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="code"
+        aria-label="Code"
+        title="Code"
+        :class="activeMarks.code ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('toggle-mark', 'code')"
+      >
+        <CodeBracketIcon class="h-4 w-4" />
+      </button>
+      <span class="divider" aria-hidden="true" />
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="link"
+        aria-label="Link"
+        title="Link"
+        :class="activeMarks.link ? 'inline-format-toolbar-btn--active' : ''"
+        @mousedown.prevent
+        @click="emit('open-link')"
+      >
+        <LinkIcon class="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-mono transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="wikilink"
+        aria-label="Wikilink"
+        title="Wikilink"
+        @mousedown.prevent
+        @click="emit('wrap-wikilink')"
+      >
+        [[ ]]
+      </button>
+      <button
+        type="button"
+        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+        data-action="extract-note"
+        aria-label="Extract selection into note"
+        title="Extract selection into note"
+        @mousedown.prevent
+        @click="emit('extract-note')"
+      >
+        Note
+      </button>
+      <span class="divider" aria-hidden="true" />
       <button
         type="button"
         class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-semibold transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-        data-action="copy-menu-toggle"
-        aria-label="Copy options"
-        title="Copy options"
+        data-action="unai"
+        aria-label="UnAI: simplify typography"
+        title="UnAI: replace smart punctuation"
         @mousedown.prevent
-        @click="onToggleCopyMenu"
+        @click="emit('unai')"
       >
-        <ClipboardDocumentIcon class="h-4 w-4" />
+        UnAI
       </button>
-
-      <div
-        v-if="copyMenuOpen"
-        class="inline-format-toolbar-popover absolute right-0 top-full z-40 mt-2 w-40 rounded-md border p-1"
-        @mousedown.stop
-      >
+      <div class="relative">
         <button
+          ref="blockMenuButtonEl"
           type="button"
-          class="inline-format-toolbar-menu-item block w-full rounded px-2 py-1 text-left text-xs"
-          data-action="copy-as-markdown"
-          @click="onCopyAs('markdown')"
+          class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-semibold transition-all duration-150 active:translate-y-px active:scale-[0.98]"
+          data-action="block-menu-toggle"
+          aria-label="Block actions"
+          title="Block actions"
+          @mousedown.prevent
+          @click="onToggleBlockMenu"
         >
-          Copy as Markdown
+          <EllipsisHorizontalIcon class="h-4 w-4" />
         </button>
-        <button
-          type="button"
-          class="inline-format-toolbar-menu-item block w-full rounded px-2 py-1 text-left text-xs"
-          data-action="copy-as-html"
-          @click="onCopyAs('html')"
-        >
-          Copy as HTML
-        </button>
-        <button
-          type="button"
-          class="inline-format-toolbar-menu-item block w-full rounded px-2 py-1 text-left text-xs"
-          data-action="copy-as-plain"
-          @click="onCopyAs('plain')"
-        >
-          Copy as Plain text
-        </button>
+        <Teleport to="body">
+          <div
+            v-if="blockMenuOpen"
+            ref="secondaryMenuEl"
+            class="fixed z-50"
+            :style="{ left: `${blockMenuLeft}px`, top: `${blockMenuTop}px` }"
+          >
+            <EditorBlockMenu
+              :open="blockMenuOpen"
+              :index="blockMenuIndex"
+              :actions="blockMenuActions"
+              @update:index="blockMenuIndex = $event"
+              @select="onSelectBlockAction"
+              @close="blockMenuOpen = false"
+            >
+              <div class="copy-options" @keydown.stop>
+                <button
+                  v-for="format in copyFormats"
+                  :key="format.id"
+                  type="button"
+                  class="inline-format-toolbar-menu-item block w-full rounded-md px-2.5 py-2 text-left text-sm"
+                  :data-action="`copy-as-${format.id}`"
+                  @mousedown.prevent
+                  @click="onCopyAs(format.id)"
+                >
+                  Copy as {{ format.label }}
+                </button>
+              </div>
+            </EditorBlockMenu>
+          </div>
+        </Teleport>
       </div>
-    </div>
-
-    <div class="relative">
-      <button
-        ref="blockMenuButtonEl"
-        type="button"
-        class="inline-format-toolbar-btn inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-semibold transition-all duration-150 active:translate-y-px active:scale-[0.98]"
-        data-action="block-menu-toggle"
-        aria-label="Block actions"
-        title="Block actions"
-        @mousedown.prevent
-        @click="onToggleBlockMenu"
-      >
-        <Bars3Icon class="h-4 w-4" />
-      </button>
-      <Teleport to="body">
-        <div
-          v-if="blockMenuOpen"
-          class="fixed z-50"
-          :style="{ left: `${blockMenuLeft}px`, top: `${blockMenuTop}px` }"
-        >
-          <EditorBlockMenu
-            :open="blockMenuOpen"
-            :index="blockMenuIndex"
-            :actions="blockMenuActions"
-            :convert-actions="blockMenuConvertActions"
-            @update:index="blockMenuIndex = $event"
-            @select="onSelectBlockAction"
-            @close="blockMenuOpen = false"
-          />
-        </div>
-      </Teleport>
     </div>
 
     <div
@@ -424,11 +443,42 @@ function onSelectBlockAction(item: BlockMenuActionItem) {
 
 .inline-format-toolbar {
   overflow: visible;
-  width: 420px;
-  min-width: 420px;
-  max-width: 420px;
+  width: min(28rem, calc(100% - 16px));
   box-sizing: border-box;
+}
+
+.format-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
+  gap: 2px;
+  animation: reveal-actions 150ms ease-out;
+}
+
+@keyframes reveal-actions {
+  from { opacity: 0; transform: translateY(2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .format-actions { animation: none; }
+}
+
+.inline-format-toolbar-btn {
+  height: 1.75rem;
+  padding-inline: 0.4rem;
+}
+
+.divider {
+  height: 1rem;
+  width: 1px;
+  background: var(--editor-menu-border);
+}
+
+.copy-options {
+  border-top: 1px solid var(--editor-menu-section-border);
+  padding-top: 0.25rem;
+  margin-top: 0.25rem;
 }
 
 .inline-format-toolbar-btn,

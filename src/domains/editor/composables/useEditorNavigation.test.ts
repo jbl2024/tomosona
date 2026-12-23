@@ -119,6 +119,20 @@ describe('useEditorNavigation', () => {
     }
   })
 
+  it('tracks the caret through nested headings without changing cached outline entries', () => {
+    const editor = new Editor({ extensions: [StarterKit], content: '<h2>A</h2><blockquote><h3>B</h3><p>Body</p></blockquote>' })
+    const nav = useEditorNavigation({ getEditor: () => editor, emitOutline: vi.fn(), normalizeHeadingAnchor: (v) => v, slugifyHeading: (v) => v, normalizeBlockId: (v) => v })
+    try {
+      editor.commands.setTextSelection(9)
+      expect(nav.parseOutlineFromDoc(true).find((row) => row.current)?.text).toBe('B')
+      editor.commands.setTextSelection(1)
+      expect(nav.parseOutlineFromDoc(true).filter((row) => row.current).map((row) => row.text)).toEqual(['A'])
+      expect(nav.parseOutlineFromDoc().some((row) => row.current)).toBe(false)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('parses outline from body headings', () => {
     const { editor } = createEditor([
       { pos: 1, node: { type: { name: 'heading' }, attrs: { level: 1 }, textContent: 'Title heading' } },

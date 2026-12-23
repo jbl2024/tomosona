@@ -1,3 +1,4 @@
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { Node } from '@tiptap/core'
 import { ListKit } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
@@ -254,6 +255,24 @@ afterEach(() => {
 })
 
 describe('blockMenu turnInto', () => {
+  it('keeps a backward text selection when formatting and wrapping a block', () => {
+    const editor = createEditor({ type: 'paragraph', content: [{ type: 'text', text: 'Hello world' }] })
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 6, 2)))
+    for (const format of ['heading2', 'bulletList', 'orderedList', 'paragraph', 'codeBlock'] as const) {
+      expect(turnInto(editor, createTarget(editor), format)).toBe(true)
+      const { selection, doc } = editor.state
+      expect(selection.anchor).toBeGreaterThan(selection.head)
+      expect(doc.textBetween(selection.from, selection.to)).toBe('ello')
+    }
+  })
+
+  it('keeps the gutter on a converted quote instead of jumping to the next paragraph', () => {
+    const editor = createEditor({ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] })
+    expect(turnInto(editor, createTarget(editor), 'quote')).toBe(true)
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    expect(editor.state.selection.from).toBe(0)
+  })
+
   describe('preserves rich inline content when source supports fragment reuse', () => {
     it('keeps wikilinks and marks when converting paragraph to heading', () => {
       const editor = createEditor({
@@ -671,6 +690,17 @@ describe('blockMenu turnInto', () => {
       })
       return targets
     }
+
+    it('keeps the selected substring across multiple converted blocks', () => {
+      const editor = createMultiEditor([
+        { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Second' }] }
+      ])
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2, 11)))
+      expect(turnIntoAll(editor, targetsForAllChildren(editor), 'taskList')).toBe(true)
+      const { selection, doc } = editor.state
+      expect(doc.textBetween(selection.from, selection.to, ' ')).toBe('irst Sec')
+    })
 
     it('converts all selected paragraphs to heading1', () => {
       const editor = createMultiEditor([

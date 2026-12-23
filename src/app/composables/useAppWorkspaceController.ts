@@ -84,6 +84,8 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
   const loadingAllFiles = ref(false)
   const activeFileMetadata = ref<FileMetadata | null>(null)
   let activeFileMetadataRequestToken = 0
+  type FileChange = (paths: string[]) => string[]
+  let listing: { done: Promise<void>; changes: FileChange[] } | null = null
 
   /** Converts an absolute workspace path into a path relative to the current workspace root. */
   function toRelativePath(path: string): string {
@@ -92,30 +94,36 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
 
   /** Clears workspace-scoped derived state when the active workspace changes or closes. */
   function resetWorkspaceState() {
+    listing = null
+    activeFileMetadataRequestToken++
     allWorkspaceFiles.value = []
     loadingAllFiles.value = false
     activeFileMetadata.value = null
   }
 
-  /** Adds a workspace path to the in-memory file list if it is not already present. */
-  function upsertWorkspaceFilePath(path: string) {
-    const normalized = workspaceDocumentPort.normalizePathKey(path)
-    const exists = allWorkspaceFiles.value.some((item) => workspaceDocumentPort.normalizePathKey(item) === normalized)
-    if (exists) return
-    allWorkspaceFiles.value = [...allWorkspaceFiles.value, path].sort((left, right) => left.localeCompare(right))
+  // Watcher events and local saves can arrive before the initial snapshot.
+  // Replay only the path changes, never their indexing or persistence effects.
+  function changeFiles(change: FileChange) {
+    listing?.changes.push(change)
+    allWorkspaceFiles.value = change(allWorkspaceFiles.value)
   }
 
-  /** Removes a file or folder subtree from the in-memory workspace file list. */
+  function upsertWorkspaceFilePath(path: string) {
+    const normalized = workspaceDocumentPort.normalizePathKey(path)
+    changeFiles((paths) => paths.some((item) => workspaceDocumentPort.normalizePathKey(item) === normalized)
+      ? paths
+      : [...paths, path].sort((left, right) => left.localeCompare(right)))
+  }
+
   function removeWorkspaceFilePath(path: string) {
     const normalized = workspaceDocumentPort.normalizePathKey(path)
     const normalizedPrefix = `${normalized}/`
-    allWorkspaceFiles.value = allWorkspaceFiles.value.filter((item) => {
+    changeFiles((paths) => paths.filter((item) => {
       const candidate = workspaceDocumentPort.normalizePathKey(item)
       return candidate !== normalized && !candidate.startsWith(normalizedPrefix)
-    })
+    }))
   }
 
-  /** Rewrites one path subtree inside the in-memory workspace file list after a rename. */
   function replaceWorkspaceFilePath(oldPath: string, newPath: string) {
     if (!oldPath || !newPath) return
     const oldNormalized = workspaceDocumentPort.normalizePath(oldPath)
@@ -124,15 +132,17 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
     const newKey = newNormalized.toLowerCase()
     if (oldKey === newKey) return
 
-    const next = allWorkspaceFiles.value.map((entry) => {
-      const entryNormalized = workspaceDocumentPort.normalizePath(entry)
-      const entryKey = entryNormalized.toLowerCase()
-      if (entryKey === oldKey || entryKey.startsWith(`${oldKey}/`)) {
-        return `${newNormalized}${entryNormalized.slice(oldNormalized.length)}`
-      }
-      return entry
+    changeFiles((paths) => {
+      const next = paths.map((entry) => {
+        const entryNormalized = workspaceDocumentPort.normalizePath(entry)
+        const entryKey = entryNormalized.toLowerCase()
+        if (entryKey === oldKey || entryKey.startsWith(`${oldKey}/`)) {
+          return `${newNormalized}${entryNormalized.slice(oldNormalized.length)}`
+        }
+        return entry
+      })
+      return Array.from(new Set(next)).sort((left, right) => left.localeCompare(right))
     })
-    allWorkspaceFiles.value = Array.from(new Set(next)).sort((left, right) => left.localeCompare(right))
   }
 
   /** Refreshes active-file metadata while discarding stale responses from older requests. */
@@ -180,18 +190,27 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
    * tree recursively in one call (applying the same ignore rules as the
    * explorer), so this is a single IPC instead of one per directory.
    */
-  async function loadAllFiles() {
-    if (!workspaceShellPort.workingFolderPath.value || loadingAllFiles.value) return
-    loadingAllFiles.value = true
+  function loadAllFiles(): Promise<void> {
+    const root = workspaceShellPort.workingFolderPath.value
+    if (!root) return Promise.resolve()
+    if (listing) return listing.done
 
-    try {
-      const files = await workspaceFsPort.listWorkspaceFiles()
-      allWorkspaceFiles.value = files.sort((left, right) => left.localeCompare(right))
-    } catch (err) {
-      workspaceShellPort.errorMessage.value = err instanceof Error ? err.message : 'Could not load file list.'
-    } finally {
+    const changes: FileChange[] = []
+    const current = () => listing?.changes === changes && workspaceShellPort.workingFolderPath.value === root
+    const done = workspaceFsPort.listWorkspaceFiles().then((files) => {
+      if (!current()) return
+      const sorted = files.sort((left, right) => left.localeCompare(right))
+      allWorkspaceFiles.value = changes.reduce((paths, change) => change(paths), sorted)
+    }).catch((err) => {
+      if (current()) workspaceShellPort.errorMessage.value = err instanceof Error ? err.message : 'Could not load file list.'
+    }).finally(() => {
+      if (listing?.changes !== changes) return
+      listing = null
       loadingAllFiles.value = false
-    }
+    })
+    listing = { done, changes }
+    loadingAllFiles.value = true
+    return done
   }
 
   /** Opens or creates a daily note, then defers the actual tab navigation to the caller. */
@@ -343,9 +362,9 @@ export function useAppWorkspaceController(options: UseAppWorkspaceControllerOpti
       workspaceShellPort.setWorkspacePath(canonical)
       workspaceShellPort.indexingState.value = 'indexing'
       resetWorkspaceState()
-      // DB schema setup and the file listing are independent once the backend
-      // workspace is set; running them together shortens the workspace-open path.
-      await Promise.all([workspaceFsPort.initDb(), loadAllFiles()])
+      // Only consumers of the complete file list need to wait for the walk.
+      void loadAllFiles()
+      await workspaceFsPort.initDb()
       window.localStorage.setItem(workspaceShellPort.storageKey, canonical)
       return canonical
     } catch (err) {

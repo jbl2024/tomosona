@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Bars3Icon, SwatchIcon } from '@heroicons/vue/24/outline'
-import { computed, ref } from 'vue'
+import { EllipsisHorizontalIcon, SwatchIcon } from '@heroicons/vue/24/outline'
+import { ref } from 'vue'
 import UiIconButton from '../../../shared/components/ui/UiIconButton.vue'
 import UiMenu from '../../../shared/components/ui/UiMenu.vue'
 import UiMenuList from '../../../shared/components/ui/UiMenuList.vue'
@@ -18,7 +18,6 @@ import UiSeparator from '../../../shared/components/ui/UiSeparator.vue'
 const props = defineProps<{
   open: boolean
   hasWorkspace: boolean
-  indexingState: 'idle' | 'indexing' | 'indexed' | 'out_of_sync'
   zoomPercentLabel: string
   activeThemeLabel: string
   showDebugTools?: boolean
@@ -31,7 +30,7 @@ const emit = defineEmits<{
   openShortcuts: []
   openAbout: []
   openDesignSystemDebug: []
-  rebuildIndex: []
+  openSettings: []
   closeWorkspace: []
   zoomIn: []
   zoomOut: []
@@ -40,8 +39,12 @@ const emit = defineEmits<{
 }>()
 
 const wrapRef = ref<HTMLElement | null>(null)
-const rebuildDisabled = computed(() => !props.hasWorkspace || props.indexingState === 'indexing')
-const closeDisabled = computed(() => !props.hasWorkspace)
+const shortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 'Cmd+,' : 'Ctrl+,'
+
+function dismiss() {
+  emit('toggle')
+  wrapRef.value?.querySelector('button')?.focus()
+}
 
 /** Returns true when the provided DOM target lives inside the overflow menu wrapper. */
 function containsTarget(target: Node | null): boolean {
@@ -63,84 +66,35 @@ defineExpose({
       :active="open"
       @click="emit('toggle')"
     >
-      <Bars3Icon />
+      <EllipsisHorizontalIcon />
     </UiIconButton>
-    <UiMenu v-if="open" class-name="overflow-menu">
+    <UiMenu v-if="open" keyboard class-name="overflow-menu" @dismiss="dismiss">
       <UiMenuList>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('openCommandPalette')">
-        <span class="ui-menu-item-icon-spacer" aria-hidden="true"></span>
-        Command palette
-      </button>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('openShortcuts')">
-        <span class="ui-menu-item-icon-spacer" aria-hidden="true"></span>
-        Keyboard shortcuts
-      </button>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('openAbout')">
-        <span class="ui-menu-item-icon-spacer" aria-hidden="true"></span>
-        About
-      </button>
-      <button v-if="showDebugTools" type="button" class="ui-menu-item overflow-item" @click="emit('openDesignSystemDebug')">
-        <span class="ui-menu-item-icon-spacer" aria-hidden="true"></span>
-        Design system debug
-      </button>
-      <button type="button" class="ui-menu-item overflow-item" :disabled="rebuildDisabled" @click="emit('rebuildIndex')">
-        <span class="ui-menu-item-icon overflow-item-icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 2.5a5.5 5.5 0 1 1-4.4 2.2" />
-            <polyline points="1.8,2.6 4.9,2.6 4.9,5.7" />
-          </svg>
-        </span>
-        Reindex workspace
-      </button>
-      <button
-        type="button"
-        class="ui-menu-item overflow-item"
-        data-tone="danger"
-        :disabled="closeDisabled"
-        @click="emit('closeWorkspace')"
-      >
-        <span class="ui-menu-item-icon overflow-item-icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <line x1="4" y1="4" x2="12" y2="12" />
-            <line x1="12" y1="4" x2="4" y2="12" />
-          </svg>
-        </span>
-        Close workspace
-      </button>
+        <button type="button" class="ui-menu-item overflow-item" @click="emit('openSettings')">
+          Settings… <kbd class="overflow-meta">{{ shortcut }}</kbd>
+        </button>
+        <button type="button" class="ui-menu-item overflow-item" @click="emit('openThemePicker')">
+          <SwatchIcon class="overflow-item-icon" /> Appearance
+          <span class="overflow-meta" :title="activeThemeLabel">{{ activeThemeLabel }}</span>
+        </button>
+      </UiMenuList>
+      <div class="zoom-row" role="group" aria-label="Editor zoom">
+        <span>Zoom</span>
+        <button type="button" aria-label="Zoom out" title="Zoom out" @click="emit('zoomOut')">−</button>
+        <button type="button" aria-label="Reset zoom" title="Reset zoom" @click="emit('resetZoom')">{{ zoomPercentLabel }}</button>
+        <button type="button" aria-label="Zoom in" title="Zoom in" @click="emit('zoomIn')">+</button>
+      </div>
+      <UiSeparator class="overflow-divider" />
+      <UiMenuList>
+        <button type="button" class="ui-menu-item overflow-item" @click="emit('openShortcuts')">Keyboard shortcuts</button>
+        <button type="button" class="ui-menu-item overflow-item" @click="emit('openCommandPalette')">Command palette</button>
+        <button v-if="showDebugTools" type="button" class="ui-menu-item overflow-item" @click="emit('openDesignSystemDebug')">Design system debug</button>
       </UiMenuList>
       <UiSeparator class="overflow-divider" />
-      <div class="overflow-label">Zoom</div>
       <UiMenuList>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('zoomIn')">
-        <span class="ui-menu-item-icon overflow-item-icon overflow-glyph" aria-hidden="true">+</span>
-        Zoom in
-      </button>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('zoomOut')">
-        <span class="ui-menu-item-icon overflow-item-icon overflow-glyph" aria-hidden="true">-</span>
-        Zoom out
-      </button>
-      <button type="button" class="ui-menu-item overflow-item" @click="emit('resetZoom')">
-        <span class="ui-menu-item-icon overflow-item-icon overflow-glyph" aria-hidden="true">100</span>
-        Reset zoom
-      </button>
+        <button type="button" class="ui-menu-item overflow-item" @click="emit('openAbout')">About Tomosona</button>
+        <button v-if="hasWorkspace" type="button" class="ui-menu-item overflow-item" data-tone="danger" @click="emit('closeWorkspace')">Close workspace</button>
       </UiMenuList>
-      <div class="overflow-zoom-state">Editor zoom: {{ zoomPercentLabel }}</div>
-      <UiSeparator class="overflow-divider" />
-      <div class="overflow-label">Theme</div>
-      <UiMenuList>
-      <button
-        type="button"
-        class="ui-menu-item overflow-item"
-        data-tone="accent"
-        @click="emit('openThemePicker')"
-      >
-        <span class="ui-menu-item-icon overflow-item-icon" aria-hidden="true">
-          <SwatchIcon />
-        </span>
-        Theme picker
-      </button>
-      </UiMenuList>
-      <div class="overflow-zoom-state">Current theme: {{ activeThemeLabel }}</div>
     </UiMenu>
   </div>
 </template>
@@ -154,8 +108,10 @@ defineExpose({
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 30;
-  min-width: 220px;
+  z-index: 50;
+  width: min(278px, calc(100vw - 24px));
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
 }
 
 .overflow-item {
@@ -171,32 +127,27 @@ defineExpose({
   flex: 0 0 auto;
 }
 
-.overflow-glyph {
-  display: inline-flex;
+.overflow-meta {
+  color: var(--text-dim);
+  font-size: 11px;
+  margin-left: auto;
+  max-width: 48%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zoom-row {
+  display: flex;
+  gap: 3px;
+  padding: 3px 8px 3px 11px;
   align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  border: 1px solid currentColor;
-  border-radius: 3px;
+  font-size: 12px;
+  color: var(--menu-text);
 }
 
-.overflow-zoom-state {
-  padding: 2px 10px 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.overflow-divider {
-  margin: 4px 0;
-}
-
-.overflow-label {
-  padding: 2px 10px 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
+.zoom-row span { margin-right: auto; }
+.zoom-row button { min-width: 28px; padding: 5px 8px; border-radius: 6px; background: var(--surface-muted); }
+.zoom-row button:hover { background: var(--menu-hover-bg); }
+.overflow-divider { margin: 4px 0; }
 </style>
