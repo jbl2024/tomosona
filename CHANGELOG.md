@@ -1,5 +1,40 @@
 # Changelog
 
+## [20261223.2] - 2026-12-23
+
+### Changed
+- Merge pull request #175 from jbl2024/dependabot/npm_and_yarn/jsdom-31.0.1 (06804a8b)
+- Merge pull request #183 from jbl2024/dependabot/npm_and_yarn/tailwindcss-4.3.5 (443f9643)
+- Merge pull request #182 from jbl2024/dependabot/npm_and_yarn/vitejs/plugin-vue-6.1.1 (a5fcb3de)
+- Merge pull request #180 from jbl2024/dependabot/npm_and_yarn/tauri-apps/cli-2.13.0 (da39b826)
+- Merge pull request #178 from jbl2024/dependabot/cargo/src-tauri/tauri-build-2.7.4 (28c4985b)
+- Merge pull request #181 from jbl2024/dependabot/cargo/src-tauri/notify-debouncer-full-0.8.0 (5e184aea)
+- Merge pull request #179 from jbl2024/dependabot/cargo/src-tauri/unicode-normalization-0.1.26 (ee1a501f)
+- Merge pull request #184 from jbl2024/codex/npm-security-updates (7eef1ee6)
+- Merge pull request #174 from jbl2024/dependabot/cargo/src-tauri/comrak-1.3.0 (6c99a3d3)
+- Merge pull request #177 from jbl2024/dependabot/npm_and_yarn/mermaid-12.4.1 (1e3dad2e)
+- Merge pull request #176 from jbl2024/dependabot/cargo/src-tauri/calamine-0.39.0 (754714af)
+- chore(deps): reconcile jsdom lockfile with npm security updates (c99fe0ae)
+- test(editor): mount layout fixtures for computed styles in jsdom 31 (805ad91e)
+- Merge branch 'main' into fix181 (5b946908)
+- Merge branch 'main' into fix174 (d931ade3)
+- Merge branch 'main' into fix175 (8d8d247c)
+- chore(deps-dev): bump tailwindcss from 4.3.3 to 4.3.5 (cae9e6cc)
+- chore(deps-dev): bump @vitejs/plugin-vue from 6.0.10 to 6.1.1 (9574dca6)
+- chore(deps): bump notify-debouncer-full in /src-tauri (17f70778)
+- chore(deps-dev): bump @tauri-apps/cli from 2.12.4 to 2.13.0 (76d8bf18)
+- chore(deps): bump unicode-normalization in /src-tauri (4575c4ee)
+- chore(deps): bump tauri-build from 2.7.1 to 2.7.4 in /src-tauri (c26a08b0)
+- chore(deps): bump mermaid from 12.3.0 to 12.4.1 (b89f23ed)
+- chore(deps): bump calamine from 0.36.1 to 0.39.0 in /src-tauri (1eaa3700)
+- chore(deps-dev): bump jsdom from 30.1.3 to 31.0.1 (63a449e4)
+- chore(deps): bump comrak from 0.56.0 to 1.3.0 in /src-tauri (5451a1c7)
+
+### Fixed
+- fix(deps): patch Vite, DOMPurify and es-toolkit security advisories (5b5bbca2)
+- fix(watcher): align notify with notify-debouncer-full 0.8 (dddcf241)
+- fix(docx): preserve table headers and inline formatting with comrak 1 (7f77236a)
+
 ## [20261223.1] - 2026-12-23
 
 ### Added
