@@ -454,7 +454,7 @@ fn render_block<'a>(
                 append_paragraph(doc, segments, template, ctx);
             }
         }
-        NodeValue::ThematicBreak => {
+        NodeValue::ThematicBreak(_) => {
             append_paragraph(
                 doc,
                 vec![RunSegment {
@@ -721,10 +721,10 @@ fn render_table<'a>(
 ) {
     let mut rows = Vec::new();
     for row in node.children() {
-        let is_header = matches!(row.data.borrow().value, NodeValue::TableRow(true));
-        if !matches!(row.data.borrow().value, NodeValue::TableRow(_)) {
-            continue;
-        }
+        let is_header = match &row.data.borrow().value {
+            NodeValue::TableRow(meta) => meta.header,
+            _ => continue,
+        };
 
         let mut cells = Vec::new();
         for cell in row.children() {
@@ -1349,17 +1349,17 @@ fn collect_inline_segments<'a>(
                 style.size = Some(CODE_SIZE);
                 push_segment(segments, &code.literal, style);
             }
-            NodeValue::Strong => {
+            NodeValue::Strong(_) => {
                 let mut style = base_style.clone();
                 style.bold = true;
                 collect_inline_segments(child, &style, segments, template);
             }
-            NodeValue::Emph => {
+            NodeValue::Emph(_) => {
                 let mut style = base_style.clone();
                 style.italic = true;
                 collect_inline_segments(child, &style, segments, template);
             }
-            NodeValue::Strikethrough => {
+            NodeValue::Strikethrough(_) => {
                 collect_inline_segments(child, base_style, segments, template);
             }
             NodeValue::Link(_) | NodeValue::WikiLink(_) | NodeValue::Image(_) => {
