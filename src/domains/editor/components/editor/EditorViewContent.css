@@ -32,6 +32,11 @@
   contain-intrinsic-size: auto 3rem;
 }
 
+/* Let outside list markers paint beyond Chromium's containment boundary. */
+.editor-holder.editor-holder--cv-skip .ProseMirror > :is(ul, ol) {
+  overflow-clip-margin: 2rem;
+}
+
 .editor-holder .ProseMirror > *,
 .editor-holder .ProseMirror li {
   position: relative;
@@ -500,17 +505,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.8rem;
-  height: 1.35rem;
-  padding: 0 0.42rem;
+  gap: 0.15rem;
+  min-width: 2.25rem;
+  height: 1.55rem;
+  padding: 0 0.32rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 58%, transparent);
-  border-radius: 9999px;
+  border-radius: 0.45rem;
   background: color-mix(in srgb, var(--badge-neutral-bg) 84%, transparent);
   color: var(--badge-neutral-text);
   font-size: 0.65rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.editor-holder .tomosona-block-structure-label:hover,
+.editor-holder .tomosona-block-structure-label[aria-expanded="true"] {
+  background: var(--editor-menu-active-bg);
+  color: var(--editor-menu-text-strong);
+}
+
+.editor-holder .tomosona-block-controls.is-compact {
+  gap: 2px;
+}
+
+.editor-holder .is-compact .tomosona-block-structure-label {
+  min-width: 28px;
+  padding: 0 2px;
+  gap: 0;
+  letter-spacing: 0;
+}
+
+.editor-holder .is-compact .tomosona-block-control-btn {
+  width: 20px;
 }
 
 .editor-holder .tomosona-block-control-btn {
@@ -530,6 +557,26 @@
 
 .editor-holder .tomosona-block-control-btn:hover {
   background: var(--editor-block-control-hover);
+}
+
+/* Match the reduced content padding in small windows without covering text. */
+@media (max-width: 840px) {
+  .editor-holder .tomosona-block-controls.is-compact {
+    flex-direction: column;
+    width: 32px;
+    height: 28px;
+  }
+
+  .editor-holder .is-compact .tomosona-block-control-btn,
+  .editor-holder .is-compact .tomosona-block-structure-label {
+    flex: none;
+    width: 32px;
+    font-size: 0.65rem;
+  }
+
+  .editor-holder .is-compact .tomosona-block-structure-label svg {
+    width: 9px;
+  }
 }
 
 .editor-holder .tomosona-block-menu-icon {

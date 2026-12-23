@@ -92,7 +92,7 @@ export function toSelectionBlockMenuTarget(editor: Editor | null): BlockMenuTarg
   if (LIST_NODE_TYPES.has(parentType)) {
     return toBlockMenuTarget($from.parent, $from.before($from.depth))
   }
-  if (parentType === 'heading' || parentType === 'paragraph') {
+  if (parentType === 'heading' || parentType === 'paragraph' || parentType === 'codeBlock') {
     const listTarget = listAncestorTarget(editor)
     if (listTarget) return listTarget
     return toBlockMenuTarget($from.parent, $from.before($from.depth))
@@ -160,6 +160,13 @@ export function getBlockStructureLabel(target: BlockMenuTarget | null): string {
 export function canCopyAnchor(target: BlockMenuTarget | null): boolean {
   if (!target) return false
   return target.nodeType === 'heading' && target.text.trim().length > 0
+}
+
+/** Match a palette format without treating every heading level as the same block. */
+export function matchesBlockFormat(target: BlockMenuTarget, type: TurnIntoType): boolean {
+  if (target.nodeType === 'heading') return type === `heading${target.attrs?.level}`
+  if (type === 'quote') return target.nodeType === 'quoteBlock' || target.nodeType === 'blockquote'
+  return target.nodeType === type
 }
 
 export function canTurnInto(target: BlockMenuTarget | null, _type: TurnIntoType): boolean {

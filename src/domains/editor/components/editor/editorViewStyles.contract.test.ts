@@ -61,6 +61,7 @@ describe('editor content styles contract', () => {
     expect(editorStyles).toContain('.editor-holder.editor-holder--cv-skip .ProseMirror > * {')
     expect(editorStyles).toContain('content-visibility: auto;')
     expect(editorStyles).toContain('contain-intrinsic-size: auto 3rem;')
+    expect(editorStyles).toContain('.ProseMirror > :is(ul, ol) {\n  overflow-clip-margin: 2rem;')
     expect(editorStyles).not.toContain('.editor-holder .ProseMirror > * {\n  content-visibility')
   })
 
