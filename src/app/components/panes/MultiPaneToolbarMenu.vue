@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Squares2X2Icon } from '@heroicons/vue/24/outline'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import UiIconButton from '../../../shared/components/ui/UiIconButton.vue'
 import UiMenu from '../../../shared/components/ui/UiMenu.vue'
@@ -66,10 +65,13 @@ onBeforeUnmount(() => {
       :active="open"
       @click="toggle"
     >
-      <Squares2X2Icon />
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="1" y="2" width="5.5" height="12" rx="1" />
+        <rect x="9.5" y="2" width="5.5" height="12" rx="1" />
+      </svg>
     </UiIconButton>
 
-    <UiMenu v-if="open" class-name="multi-pane-dropdown">
+    <UiMenu v-if="open" keyboard class-name="multi-pane-dropdown" @dismiss="close(); wrapRef?.querySelector('button')?.focus()">
       <UiMenuList>
       <button type="button" class="ui-menu-item multi-pane-item" :disabled="!canSplit" @click="run(() => emit('split-right'))">Split Right</button>
       <button type="button" class="ui-menu-item multi-pane-item" :disabled="!canSplit" @click="run(() => emit('split-down'))">Split Down</button>

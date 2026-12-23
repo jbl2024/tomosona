@@ -80,7 +80,7 @@ describe('IntegratedTerminalPanel', () => {
     await nextTick()
     await nextTick()
 
-    const addButton = mounted.root.querySelector<HTMLButtonElement>('[aria-label="Nouveau terminal"]')
+    const addButton = mounted.root.querySelector<HTMLButtonElement>('[aria-label="New terminal"]')
     expect(addButton).not.toBeNull()
     addButton?.click()
     await nextTick()

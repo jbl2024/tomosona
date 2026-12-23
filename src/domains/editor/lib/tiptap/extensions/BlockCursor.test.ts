@@ -50,6 +50,33 @@ describe('BlockCursorExtension', () => {
     expect(editor.view.dom.querySelector('.tomosona-fake-cursor--block')).toBeTruthy()
   })
 
+  it('draws the 4 px bar without changing document content', () => {
+    const editor = createEditor({ getShape: () => 'thick-bar' })
+    const before = editor.getJSON()
+    focusEditor(editor)
+    expect(editor.view.dom.querySelector('.tomosona-fake-cursor--thick-bar')).toBeTruthy()
+    expect(editor.getJSON()).toEqual(before)
+  })
+
+  it('inherits the active paragraph size before a heading and after typing inline code', () => {
+    const editor = createEditor({ getShape: () => 'block' })
+    editor.commands.setContent('<ul><li><p>a</p></li></ul><p></p><h2>Title</h2>')
+    const listSize = editor.state.doc.firstChild!.nodeSize
+    editor.commands.setTextSelection(listSize + 3)
+    focusEditor(editor)
+    editor.commands.setTextSelection(listSize + 1)
+
+    const paragraph = editor.view.dom.querySelector(':scope > p')!
+    const cursor = () => paragraph.querySelector<HTMLSpanElement>('.tomosona-fake-cursor')
+    expect(cursor()?.parentElement).toBe(paragraph)
+    expect(cursor()?.style.fontSize).toBe('')
+
+    editor.chain().setCode().insertContent('x').run()
+    expect(paragraph.querySelector('code')?.textContent).toBe('x')
+    expect(cursor()?.parentElement).toBe(paragraph)
+    expect(cursor()?.style.fontSize).toBe('')
+  })
+
   it('hides the cursor while blurred, during selections, and when disabled', () => {
     const editor = createEditor({ getShape: () => 'block' })
     editor.commands.setTextSelection(3)

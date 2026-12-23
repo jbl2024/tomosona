@@ -15,6 +15,7 @@ import {
   useTextareaBlockCursor,
   resolveTextareaBlockCursorOptions
 } from '../../../composables/useTextareaBlockCursor'
+import { requestRaf } from '../../../../../shared/lib/raf'
 
 const props = defineProps<{
   node: { attrs: { code?: string; autoEdit?: boolean }; nodeSize?: number }
@@ -342,11 +343,6 @@ function sanitizeRenderedSvg(markup: string) {
   return new XMLSerializer().serializeToString(svgRoot)
 }
 
-function requestAnimationFrameLike(callback: FrameRequestCallback) {
-  if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(callback)
-  return window.setTimeout(() => callback(performance.now()), 16)
-}
-
 function focusCodeTextarea() {
   const textarea = textareaEl.value
   if (!textarea) return false
@@ -363,7 +359,7 @@ function scheduleCodeFocus(placeCaretAtEnd = true) {
     window.setTimeout(() => {
       const focusTarget = () => {
         if (!focusCodeTextarea()) {
-          requestAnimationFrameLike(() => {
+          requestRaf(() => {
             if (focusCodeTextarea() && placeCaretAtEnd) {
               const size = textareaEl.value?.value.length ?? 0
               textareaEl.value?.setSelectionRange(size, size)

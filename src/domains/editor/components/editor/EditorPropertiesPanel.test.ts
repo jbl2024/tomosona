@@ -1,4 +1,4 @@
-import { createApp, defineComponent, h, nextTick } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import EditorPropertiesPanel from './EditorPropertiesPanel.vue'
 import type { PropertyType } from '../../lib/propertyTypes'
@@ -15,18 +15,23 @@ describe('EditorPropertiesPanel', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders collapsed row without overlay classes', async () => {
+  it('summarizes tags and status and focuses the selected value', async () => {
+    const expanded = ref(false)
     const root = document.createElement('div')
     document.body.appendChild(root)
 
     const app = createApp(defineComponent({
       setup() {
         return () => h(EditorPropertiesPanel, {
-          expanded: false,
+          expanded: expanded.value,
+          onToggleVisibility: () => { expanded.value = !expanded.value },
           hasProperties: true,
           mode: 'structured',
           canUseStructuredProperties: true,
-          structuredPropertyFields: [],
+          structuredPropertyFields: [
+            { key: 'tags', value: ['work', 'test'], type: 'tags', order: 0, styleHint: 'inline-list' },
+            { key: 'status', value: 'draft', type: 'text', order: 1, styleHint: 'plain' }
+          ],
           structuredPropertyKeys: [],
           activeRawYaml: '',
           activeParseErrors: [],
@@ -47,12 +52,16 @@ describe('EditorPropertiesPanel', () => {
     expect(root.querySelector('.properties-panel')).toBeTruthy()
     expect(root.querySelector('.properties-panel')?.classList.contains('properties-panel--populated')).toBe(true)
     expect(root.querySelector('.properties-content-wrap')).toBeFalsy()
-    expect(root.innerHTML).not.toContain('absolute')
+    const chips = root.querySelectorAll<HTMLButtonElement>('.property-chip')
+    expect(Array.from(chips, (chip) => chip.textContent)).toEqual(['#work', '#test', 'draft'])
+    chips[2].click()
+    await flushUi()
+    expect(document.activeElement).toBe(root.querySelectorAll('.property-value input')[1])
 
     app.unmount()
   })
 
-  it('marks empty state separately so it can stay almost invisible until hover', async () => {
+  it('exposes property creation on an empty note', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
 
@@ -83,6 +92,7 @@ describe('EditorPropertiesPanel', () => {
 
     const panel = root.querySelector('.properties-panel')
     expect(panel?.classList.contains('properties-panel--empty')).toBe(true)
+    expect(panel?.querySelector('.property-add-trigger')).toBeTruthy()
     expect(panel?.classList.contains('properties-panel--expanded')).toBe(false)
 
     app.unmount()

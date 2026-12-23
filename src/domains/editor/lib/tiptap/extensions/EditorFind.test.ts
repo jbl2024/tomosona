@@ -49,6 +49,55 @@ describe('EditorFindExtension', () => {
     expect(getEditorFindState(editor).matches).toHaveLength(0)
   })
 
+  it('skips the document walk when typing with search active in a large note', () => {
+    const editor = createEditor(Array(1000).fill('alpha').join('</p><p>'))
+    setEditorFindSearch(editor, { query: 'alpha' })
+    const tr = editor.state.tr.insertText('prefix ', 1)
+    const walk = vi.spyOn(tr.doc, 'descendants')
+    try {
+      editor.view.dispatch(tr)
+      expect(walk).not.toHaveBeenCalled()
+      const { matches, decorations } = getEditorFindState(editor)
+      expect(matches).toHaveLength(1000)
+      expect(matches[0]).toEqual({ from: 8, to: 13 })
+      expect(decorations.find().map(({ from, to }) => ({ from, to }))).toEqual(matches)
+    } finally {
+      walk.mockRestore()
+    }
+  })
+
+  it('agrees with a fresh search after local edits, match count changes and a split', () => {
+    const editor = createEditor('alpha')
+    editor.commands.setContent('<p>alpha</p><blockquote><p>alpha beta</p></blockquote><p>alpha</p>')
+    setEditorFindSearch(editor, { query: 'alpha', wholeWord: true })
+    stepEditorFindMatch(editor, 1)
+
+    function checkAgainstFullSearch() {
+      const current = getEditorFindState(editor)
+      setEditorFindSearch(editor, { query: 'alpha' })
+      const fresh = getEditorFindState(editor)
+      expect(current.matches).toEqual(fresh.matches)
+      expect(current.decorations.find()).toEqual(fresh.decorations.find())
+    }
+
+    const middle = getEditorFindState(editor).matches[1]
+    editor.view.dispatch(editor.state.tr.insertText('beta alpha', middle.from, middle.to + 5))
+    checkAgainstFullSearch()
+    editor.view.dispatch(editor.state.tr.insertText('x', 1))
+    checkAgainstFullSearch()
+    editor.view.dispatch(editor.state.tr.delete(1, 2))
+    checkAgainstFullSearch()
+    editor.view.dispatch(editor.state.tr.split(3))
+    checkAgainstFullSearch()
+    editor.commands.setContent('<p>alpha</p>')
+    editor.view.dispatch(editor.state.tr.delete(1, 6))
+    expect(getEditorFindState(editor).activeIndex).toBe(-1)
+    checkAgainstFullSearch()
+    editor.view.dispatch(editor.state.tr.insertText('alpha', 1))
+    expect(getEditorFindState(editor).activeIndex).toBe(0)
+    checkAgainstFullSearch()
+  })
+
   it('finds matches and respects case sensitivity and whole-word mode', () => {
     const editor = createEditor('Alpha alpha ALPHA alphabet')
 

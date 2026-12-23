@@ -81,6 +81,13 @@ describe('useAppShellWorkspaceLifecycle', () => {
     window.localStorage.clear()
   })
 
+  it('resets the old file cache synchronously before a new listing starts', () => {
+    const { scope, shellPort, controllerPort } = createLifecycle()
+    shellPort.workingFolderPath.value = '/other'
+    expect(controllerPort.resetWorkspaceState).toHaveBeenCalledOnce()
+    scope.stop()
+  })
+
   it('boots the saved workspace and restores persisted shell state', async () => {
     window.localStorage.setItem('tomosona.working-folder.path', '/vault')
     const { api, scope, controllerPort } = createLifecycle()

@@ -3,14 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import PaneSurfaceHost from './PaneSurfaceHost.vue'
 
 const api = vi.hoisted(() => ({
-  pageProtectionStatus: vi.fn(), unlockPage: vi.fn(),
+  pageProtectionStatus: vi.fn(), unlockPage: vi.fn(), focusEditor: vi.fn(),
   isPageLockedError: (value: unknown) => Boolean(value && typeof value === 'object' && 'code' in value && value.code === 'PageLocked')
 }))
 vi.mock('../../../shared/api/pageProtectionApi', () => api)
 vi.mock('../../../domains/editor/components/EditorView.vue', () => ({
   default: defineComponent({
     props: ['path', 'readNoteSnapshot'],
-    setup(props) {
+    setup(props, { expose }) {
+      expose({ focusEditor: api.focusEditor })
       const content = ref('')
       watch(() => props.path, async (path) => {
         content.value = ''
@@ -42,8 +43,9 @@ describe('protected page in a pane', () => {
       if (locked) throw { code: 'PageLocked', path }
       return { path, content: 'Private text', version: null }
     })
+    const pane = ref<InstanceType<typeof PaneSurfaceHost> | null>(null)
     const app = createApp(() => h(PaneSurfaceHost, {
-      paneId: 'pane', activeTab: { id: 'a', type: 'document', path: '/vault/a.md', pinned: false },
+      ref: pane, isActivePane: true, paneId: 'pane', activeTab: { id: 'a', type: 'document', path: '/vault/a.md', pinned: false },
       openTabs: [], openDocumentPaths: ['/vault/a.md'], activeDocumentPath: '/vault/a.md', workspacePath: '/vault',
       getStatus: () => ({ dirty: false, saving: false, saveError: '' }), readNoteSnapshot: read,
       renameFileFromTitle: async (path: string, title: string) => ({ path, title }),
@@ -52,6 +54,9 @@ describe('protected page in a pane', () => {
       launchpad: { showExperience: false, mode: 'workspace-launchpad', workspaceLabel: '', recentWorkspaces: [], recentViewedNotes: [], recentUpdatedNotes: [], showWizardAction: false }
     }))
     app.mount(root)
+    pane.value?.focusEditor()
+    await vi.waitFor(() => expect(api.focusEditor).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(root.querySelector('.fake-editor')).toBeTruthy())
     await settle()
     expect((root.querySelector('.fake-editor') as HTMLElement).style.display).toBe('none')
     expect(root.textContent).toContain('Protected note')

@@ -32,6 +32,11 @@
   contain-intrinsic-size: auto 3rem;
 }
 
+/* Let outside list markers paint beyond Chromium's containment boundary. */
+.editor-holder.editor-holder--cv-skip .ProseMirror > :is(ul, ol) {
+  overflow-clip-margin: 2rem;
+}
+
 .editor-holder .ProseMirror > *,
 .editor-holder .ProseMirror li {
   position: relative;
@@ -48,7 +53,18 @@
   pointer-events: auto;
 }
 
-@media (max-width: 840px) {
+@container editor-pane (max-width: 600px) {
+  .editor-holder:not(.editor-holder--source) {
+    padding-inline: 8px;
+  }
+
+  .editor-content-shell {
+    padding-left: 2.5rem;
+    padding-right: 1rem;
+  }
+}
+
+@container editor-pane (max-width: 420px) {
   .editor-content-shell {
     max-width: 100%;
     padding-left: 1rem;
@@ -202,7 +218,13 @@
    Nested paragraphs (lists, tables and quotes) keep their own layout. */
 .editor-holder .ProseMirror > p.is-empty {
   margin: 0;
-  line-height: 1;
+  font-size: calc(var(--editor-font-size-base) * var(--editor-zoom, 1) * 0.6);
+  line-height: inherit;
+}
+
+/* Size only the painted cursor so focusing a compact line cannot expand it. */
+.editor-holder .ProseMirror > p.is-empty > .tomosona-fake-cursor::before {
+  font-size: calc(var(--editor-font-size-base) * var(--editor-zoom, 1));
 }
 
 /* The blank line already separates these blocks; avoid stacking title margins. */
@@ -226,6 +248,15 @@
 .editor-holder .ProseMirror ol {
   margin: 0.45rem 0 0.6rem 1.4rem;
   padding: 0;
+}
+
+.editor-holder .ProseMirror hr {
+  width: 20%;
+  max-width: 120px;
+  height: 1px;
+  border: 0;
+  background: var(--text-main);
+  margin: 2rem auto;
 }
 
 .editor-holder .ProseMirror p + ul,
@@ -485,17 +516,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.8rem;
-  height: 1.35rem;
-  padding: 0 0.42rem;
+  gap: 0.15rem;
+  min-width: 2.25rem;
+  height: 1.55rem;
+  padding: 0 0.32rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 58%, transparent);
-  border-radius: 9999px;
+  border-radius: 0.45rem;
   background: color-mix(in srgb, var(--badge-neutral-bg) 84%, transparent);
   color: var(--badge-neutral-text);
   font-size: 0.65rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.editor-holder .tomosona-block-structure-label:hover,
+.editor-holder .tomosona-block-structure-label[aria-expanded="true"] {
+  background: var(--editor-menu-active-bg);
+  color: var(--editor-menu-text-strong);
+}
+
+.editor-holder .tomosona-block-controls.is-compact {
+  gap: 2px;
+}
+
+.editor-holder .is-compact .tomosona-block-structure-label {
+  min-width: 28px;
+  padding: 0 2px;
+  gap: 0;
+  letter-spacing: 0;
+}
+
+.editor-holder .is-compact .tomosona-block-control-btn {
+  width: 20px;
 }
 
 .editor-holder .tomosona-block-control-btn {
@@ -515,6 +568,25 @@
 
 .editor-holder .tomosona-block-control-btn:hover {
   background: var(--editor-block-control-hover);
+}
+
+@container editor-pane (max-width: 420px) {
+  .editor-holder .tomosona-block-controls.is-compact {
+    flex-direction: column;
+    width: 32px;
+    height: 28px;
+  }
+
+  .editor-holder .is-compact .tomosona-block-control-btn,
+  .editor-holder .is-compact .tomosona-block-structure-label {
+    flex: none;
+    width: 32px;
+    font-size: 0.65rem;
+  }
+
+  .editor-holder .is-compact .tomosona-block-structure-label svg {
+    width: 9px;
+  }
 }
 
 .editor-holder .tomosona-block-menu-icon {
@@ -635,8 +707,8 @@
  * The widget is a zero-size inline anchor at the caret: it cannot shift or
  * wrap the text, and the visible block is drawn by ::before with explicit
  * baseline-relative offsets, so the geometry does not depend on
- * vertical-align or font metric quirks. The extension pins the span's
- * font-size to the textblock's size, so the block scales with the line type
+ * vertical-align or font metric quirks. The unmarked widget inherits
+ * the textblock's current font size, so the block scales with the line type
  * (p, h1, h2, ...) and never with neighboring characters or inline marks.
  * The block spans the full character cell: one em above the baseline (top of
  * the em box, above accented capitals) down to just past the descenders.
@@ -658,7 +730,11 @@
   top: -1em;
   width: 0.6em;
   height: 1.26em;
-  background: color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%);
+  background: var(--editor-cursor-color, color-mix(in srgb, var(--accent) 80%, var(--text-main) 20%));
+}
+
+.tomosona-fake-cursor--thick-bar::before {
+  width: 4px;
 }
 
 .tomosona-fake-cursor--underline::before {

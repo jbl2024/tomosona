@@ -9,7 +9,7 @@ import { ref } from 'vue'
  */
 
 /** Cursor shapes shared by the rich text editor and source mode. */
-export type EditorCursorStyle = 'block' | 'bar' | 'underline'
+export type EditorCursorStyle = 'block' | 'bar' | 'thick-bar' | 'underline'
 
 /** User-configurable editor display options exposed by Settings. */
 export type EditorPreferences = {
@@ -27,7 +27,7 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 function normalizePreferences(value: unknown): EditorPreferences {
   const raw = value && typeof value === 'object' ? value as Partial<EditorPreferences> : {}
   return {
-    cursorStyle: raw.cursorStyle === 'bar' || raw.cursorStyle === 'underline' ? raw.cursorStyle : DEFAULT_EDITOR_PREFERENCES.cursorStyle,
+    cursorStyle: raw.cursorStyle === 'thick-bar' || raw.cursorStyle === 'bar' || raw.cursorStyle === 'underline' ? raw.cursorStyle : DEFAULT_EDITOR_PREFERENCES.cursorStyle,
     cursorBlink: typeof raw.cursorBlink === 'boolean' ? raw.cursorBlink : DEFAULT_EDITOR_PREFERENCES.cursorBlink
   }
 }

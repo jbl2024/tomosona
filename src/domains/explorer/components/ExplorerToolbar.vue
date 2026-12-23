@@ -6,7 +6,7 @@ import {
   MagnifyingGlassIcon,
   EllipsisHorizontalIcon
 } from '@heroicons/vue/24/outline'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import UiMenu from '../../../shared/components/ui/UiMenu.vue'
 import UiMenuList from '../../../shared/components/ui/UiMenuList.vue'
 
@@ -28,6 +28,15 @@ const props = defineProps<{
  * enabled because journal organization produces workspace-level moves.
  */
 const treeActionsDisabled = computed(() => props.disabled || Boolean(props.journalView))
+
+const options = ref<HTMLDetailsElement | null>(null)
+const optionsMenu = ref<InstanceType<typeof UiMenu> | null>(null)
+
+function closeOptions() {
+  if (!options.value) return
+  options.value.open = false
+  options.value.querySelector('summary')?.focus()
+}
 
 const emit = defineEmits<{
   createFile: []
@@ -89,9 +98,10 @@ const emit = defineEmits<{
     >
       <CalendarDaysIcon class="h-3.5 w-3.5" />
     </button>
-    <details class="explorer-toolbar-more relative ml-auto" @keydown.esc.stop.prevent="($event.currentTarget as HTMLDetailsElement).open = false; ($event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus()">
+    <details ref="options" class="explorer-toolbar-more relative ml-auto"
+      @toggle="options?.open && optionsMenu?.focusFirst()" @keydown.esc.stop.prevent="closeOptions">
       <summary class="explorer-toolbar-btn inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md" aria-label="Explorer options" title="Explorer options"><EllipsisHorizontalIcon class="h-4 w-4" /></summary>
-      <UiMenu class-name="explorer-toolbar-menu absolute right-0 top-full z-50 mt-1 w-48 max-w-[calc(100vw-16px)]" @click="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">
+      <UiMenu ref="optionsMenu" keyboard @dismiss="closeOptions" class-name="explorer-toolbar-menu absolute right-0 top-full z-50 mt-1 w-48 max-w-[calc(100vw-16px)]" @click="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">
         <UiMenuList>
         <button type="button" class="ui-menu-item" :disabled="treeActionsDisabled" @click="emit('expandAll')">Expand all folders</button>
         <button type="button" class="ui-menu-item" :disabled="treeActionsDisabled" @click="emit('collapseAll')">Collapse all folders</button>

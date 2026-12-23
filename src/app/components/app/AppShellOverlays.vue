@@ -95,6 +95,7 @@ defineProps<{
   terminalPreferences: TerminalPreferences
   editorPreferences: EditorPreferences
   newFileModalVisible: boolean
+  folderSuggestions?: string[]
   newFilePathInput: string
   newFileModalError: string
   newFileTemplateItems: NewNoteTemplateDropdownItem[]
@@ -282,6 +283,7 @@ const emit = defineEmits<{
 
   <WorkspaceEntryModals
     :new-file-visible="newFileModalVisible"
+    :folder-suggestions="folderSuggestions"
     :new-file-path-input="newFilePathInput"
     :new-file-error="newFileModalError"
     :new-file-template-items="newFileTemplateItems"

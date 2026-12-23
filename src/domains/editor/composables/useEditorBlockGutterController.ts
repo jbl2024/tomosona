@@ -108,7 +108,8 @@ export function useEditorBlockGutterController(options: {
     const editorRect = editor.view.dom.getBoundingClientRect()
     anchorRect.value = {
       left: editorRect.left - holderRect.left + holder.scrollLeft,
-      top: blockRect.top - holderRect.top + holder.scrollTop + blockRect.height / 2,
+      // Anchor near the first line so the palette clears even a long paragraph.
+      top: blockRect.top - holderRect.top + holder.scrollTop + Math.min(blockRect.height, gutterButtonSizePx) / 2,
       width: blockRect.width,
       height: blockRect.height
     }
@@ -143,8 +144,7 @@ export function useEditorBlockGutterController(options: {
   }
 
   /**
-   * Returns whether the block-type badge can be shown without forcing the
-   * gutter controls out of the left gutter in a narrow pane.
+   * Returns whether the full-sized controls fit alongside the block label.
    */
   function shouldShowToolbarLabel(availableGutterWidthPx?: number): boolean {
     const holder = options.holder.value

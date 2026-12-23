@@ -19,6 +19,7 @@ export type LaunchpadRecentNote = {
 /** View-model consumed by Home/Launchpad pane surfaces. */
 export type AppShellLaunchpadViewModel = {
   workspaceLabel: string
+  favorites?: Array<{ path: string; relativePath: string }>
   recentWorkspaces: LaunchpadRecentWorkspace[]
   recentViewedNotes: LaunchpadRecentNote[]
   recentUpdatedNotes: LaunchpadRecentNote[]

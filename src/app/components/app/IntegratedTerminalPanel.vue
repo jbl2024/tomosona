@@ -86,6 +86,7 @@ async function syncSize(tabId: string) {
   const runtime = runtimes.get(tabId)
   if (!tab?.sessionId || !runtime || tabId !== activeTabId.value || !props.visible) return
   runtime.fitAddon.fit()
+  // Resize failure is non-fatal: the terminal will resize on next fit.
   await resizeTerminalSession(tab.sessionId, runtime.terminal.cols, runtime.terminal.rows).catch(() => undefined)
 }
 
@@ -135,7 +136,7 @@ async function createTerminalTab() {
     host = hosts.get(id)
   }
   if (!host) {
-    updateTab(id, { error: 'Impossible de préparer cet onglet.' })
+    updateTab(id, { error: 'Could not prepare this terminal tab.' })
     return
   }
 
@@ -165,7 +166,7 @@ async function createTerminalTab() {
     terminal.onData((data) => routeTerminalInput(id, data))
     focusActiveTab()
   } catch {
-    updateTab(id, { error: 'Impossible de démarrer le shell.' })
+    updateTab(id, { error: 'Could not start the shell.' })
   }
 }
 
@@ -237,19 +238,19 @@ onBeforeUnmount(() => { stopResize(); unlisten?.(); void disposeAllTabs() })
 </script>
 
 <template>
-  <section v-show="visible" class="integrated-terminal" :style="{ height: `${terminalHeight}px` }" aria-label="Terminal intégré">
-    <div class="terminal-resize-handle" aria-label="Redimensionner le terminal" @pointerdown.prevent="startResize"></div>
-    <header class="terminal-titlebar" title="@current : dossier du fichier actif · @home : racine du workspace">
-      <div class="terminal-tabs" role="tablist" aria-label="Sessions terminal">
+  <section v-show="visible" class="integrated-terminal" :style="{ height: `${terminalHeight}px` }" aria-label="Integrated terminal">
+    <div class="terminal-resize-handle" aria-label="Resize terminal" @pointerdown.prevent="startResize"></div>
+    <header class="terminal-titlebar" title="@current opens the active file’s folder · @home opens the workspace root">
+      <div class="terminal-tabs" role="tablist" aria-label="Terminal sessions">
         <button v-for="tab in tabs" :key="tab.id" type="button" class="terminal-tab" :class="{ active: tab.id === activeTabId }" role="tab" :aria-selected="tab.id === activeTabId" @click="activeTabId = tab.id">
           <span class="terminal-tab-dot" aria-hidden="true"></span>
           <span>{{ tab.label }}</span>
-          <span class="terminal-tab-close" aria-label="Fermer l’onglet" @click.stop="void closeTerminalTab(tab.id)">×</span>
+          <span class="terminal-tab-close" aria-label="Close terminal tab" @click.stop="void closeTerminalTab(tab.id)">×</span>
         </button>
       </div>
       <span class="terminal-hint">@current · @home</span>
-      <button type="button" class="terminal-action" aria-label="Nouveau terminal" title="Nouveau terminal" @click="void createTerminalTab()">+</button>
-      <button type="button" class="terminal-action" aria-label="Masquer le terminal" title="Masquer le terminal" @click="emit('close')">×</button>
+      <button type="button" class="terminal-action" aria-label="New terminal" title="New terminal" @click="void createTerminalTab()">+</button>
+      <button type="button" class="terminal-action" aria-label="Hide terminal" title="Hide terminal" @click="emit('close')">×</button>
     </header>
     <div class="terminal-views">
       <div v-for="tab in tabs" :key="tab.id" :ref="(element) => setTerminalHost(tab.id, element)" v-show="tab.id === activeTabId" class="terminal-screen" tabindex="-1"></div>

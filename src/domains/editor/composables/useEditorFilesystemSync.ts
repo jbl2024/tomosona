@@ -1,9 +1,6 @@
 import type { WorkspaceFsChange } from '../../../shared/api/apiTypes'
 import type { DocumentSession } from './useDocumentEditorSessions'
-
-function logEditorSync(event: string, detail: Record<string, unknown>) {
-  console.info('[editor-sync]', event, detail)
-}
+import { logEditorSync } from '../lib/editorSyncLogger'
 
 function sameVersion(
   left: DocumentSession['baseVersion'] | DocumentSession['currentDiskVersion'] | undefined,

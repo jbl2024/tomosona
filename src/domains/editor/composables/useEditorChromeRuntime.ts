@@ -109,8 +109,8 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
     'bulletList',
     'orderedList',
     'taskList',
-    'codeBlock',
-    'quote'
+    'quote',
+    'codeBlock'
   ]
   const TURN_INTO_LABELS: Record<TurnIntoType, string> = {
     paragraph: 'Paragraph',
@@ -189,7 +189,8 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
     getEditor: () => renderedEditor.value,
     turnIntoTypes: TURN_INTO_TYPES,
     turnIntoLabels: TURN_INTO_LABELS,
-    target: computed(() => blockGutter.activeTarget.value)
+    target: blockGutter.activeTarget,
+    selectionTargets: blockGutter.selectionTargets
   })
 
   function closeBlockMenu() {
@@ -203,7 +204,7 @@ export function useEditorChromeRuntime(options: UseEditorChromeRuntimeOptions) {
   function positionBlockMenuFromTrigger(trigger: HTMLElement) {
     const rect = trigger.getBoundingClientRect()
     const estimatedWidth = 260
-    const estimatedHeight = 360
+    const estimatedHeight = 268
     const maxX = Math.max(12, window.innerWidth - estimatedWidth - 12)
     const maxY = Math.max(12, window.innerHeight - estimatedHeight - 12)
     blockMenuPos.value = {

@@ -156,7 +156,7 @@ watch(
     ref="dropdownRef"
     class="property-autocomplete-input"
     :items="suggestionItems"
-    :model-value="dropdownOpen"
+    :model-value="dropdownOpen && filteredSuggestions.length > 0"
     :query="modelValue"
     :active-index="dropdownActiveIndex"
     :show-filter="false"

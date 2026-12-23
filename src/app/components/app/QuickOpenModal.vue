@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { CommandLineIcon, DocumentTextIcon, FolderIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
+import { palettePrefixes, parsePaletteQuery } from '../../lib/paletteSearch'
 import type {
   PaletteResult,
   PaletteResultCategory,
@@ -61,6 +63,42 @@ const emit = defineEmits<{
   'set-tab-menu-item-index': [index: number]
   'run-tab-menu-action': [menu: QuickOpenTabMenu, action: PaletteTabActionId]
 }>()
+
+const input = ref<HTMLInputElement | null>(null)
+const list = ref<HTMLElement | null>(null)
+const search = computed(() => parsePaletteQuery(props.query))
+const filters = [
+  { id: 'universal', label: 'All' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'content', label: 'Content' },
+  { id: 'commands', label: 'Commands' }
+] as const
+const placeholders = {
+  universal: 'Search notes, content, or commands...',
+  notes: 'Search note titles...',
+  content: 'Search inside notes...',
+  commands: 'Search commands...',
+  help: 'Search help...'
+}
+const mac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+const canOpenNote = computed(() => {
+  if (props.isActionMode || props.tabMenu) return false
+  if (props.hasTextQuery) {
+    const result = paletteCategories.value.flatMap((category) => category.results)[props.activeIndex]
+    return result?.kind === 'note'
+  }
+  const index = props.activeIndex - suggestionRows.value.length
+  return index >= 0 && index < props.recentResults.length + favoriteRows.value.length
+})
+
+watch(() => props.query, () => {
+  if (list.value) list.value.scrollTop = 0
+})
+
+function selectFilter(mode: keyof typeof palettePrefixes) {
+  emit('update:query', palettePrefixes[mode] + search.value.text)
+  input.value?.focus()
+}
 
 const paletteCategories = computed(() => props.categories ?? [])
 const favoriteRows = computed(() => props.favoriteResults ?? [])
@@ -128,7 +166,7 @@ function paletteResultTitle(result: PaletteResult): string {
 
 function paletteResultMeta(result: PaletteResult): string {
   if (result.kind === 'note') return result.folder
-  if (result.kind === 'passage') return result.folder
+  if (result.kind === 'passage') return result.folder || 'Root'
   if (result.kind === 'help') return result.description
   return ''
 }
@@ -138,7 +176,7 @@ function firstPassageMatch(result: PaletteResult): PalettePassageMatch | null {
 }
 
 function switchToCommandSearch() {
-  emit('update:query', `>${props.query}`)
+  selectFilter('commands')
 }
 
 const actionSections = computed(() => {
@@ -155,16 +193,33 @@ const actionSections = computed(() => {
 
 function onQuickOpenInput(event: Event) {
   const value = (event.target as HTMLInputElement).value
-  emit('update:query', value)
+  emit('update:query', search.value.prefix + value)
 }
 
 function onQuickOpenKeydown(event: KeyboardEvent) {
+  if (event.isComposing) {
+    event.stopPropagation()
+    return
+  }
+  if (!props.tabMenu && event.key === 'Backspace' && !search.value.text && search.value.prefix) {
+    event.preventDefault()
+    selectFilter('universal')
+    return
+  }
+  if (!props.tabMenu && event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault()
+    event.stopPropagation()
+    const index = filters.findIndex((filter) => filter.id === search.value.mode)
+    const delta = event.key === 'ArrowDown' ? 1 : -1
+    selectFilter(filters[(index + delta + filters.length) % filters.length].id)
+    return
+  }
   emit('keydown', event)
 }
 </script>
 
 <template>
-  <div v-if="visible" class="modal-overlay" @click.self="emit('close')">
+  <div v-if="visible" class="modal-overlay search-overlay" :class="{ 'mac-search': mac }" @click.self="emit('close')">
     <div
       class="modal quick-open"
       data-modal="quick-open"
@@ -176,17 +231,30 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
     >
       <h3 id="quick-open-title" class="sr-only">Quick open</h3>
       <p id="quick-open-description" class="sr-only">
-        Search notes, content, and commands. Start with greater-than for commands, hash for content, or question mark for help.
+        Switch scope with Alt and the up or down arrow. Type a question mark for help.
       </p>
-      <input
-        :value="query"
-        data-quick-open-input="true"
-        class="tool-input"
-        placeholder="Search a note, content, or action..."
-        @input="onQuickOpenInput"
-        @keydown="onQuickOpenKeydown"
-      />
-      <div class="modal-list">
+      <div class="search-field">
+        <MagnifyingGlassIcon aria-hidden="true" />
+        <input
+          ref="input"
+          :value="search.text"
+          data-quick-open-input="true"
+          :aria-label="placeholders[search.mode]"
+          :placeholder="placeholders[search.mode]"
+          @input="onQuickOpenInput"
+          @keydown="onQuickOpenKeydown"
+        />
+        <button type="button" aria-label="Close search" @click="emit('close')">Esc</button>
+      </div>
+      <div class="search-filters" role="group" aria-label="Search scope" title="Switch scope (Alt + Up / Down)">
+        <button
+          v-for="filter in filters" :key="filter.id" type="button"
+          :aria-pressed="search.mode === filter.id"
+          @click="selectFilter(filter.id)"
+        >{{ filter.label }}</button>
+        <button v-if="search.mode === 'help'" type="button" aria-pressed="true" @click="selectFilter('universal')">Help ×</button>
+      </div>
+      <div ref="list" class="modal-list">
         <template v-if="isActionMode">
           <section v-for="group in actionSections" :key="group.family" class="modal-section">
             <p class="modal-section-title">{{ group.label }}</p>
@@ -231,8 +299,12 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
                   class="palette-row-main"
                   @click="emit('select-palette-result', result)"
                 >
-                  <span class="palette-row-title">{{ result.title }}</span>
-                  <span v-if="result.folder" class="palette-row-meta">{{ result.folder }}</span>
+                  <span class="note-result">
+                    <DocumentTextIcon aria-hidden="true" />
+                    <span class="palette-row-title">{{ result.title }}</span>
+                    <FolderIcon aria-hidden="true" />
+                    <span class="palette-row-meta" :title="result.folder || 'Root'">{{ result.folder || 'Root' }}</span>
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -252,7 +324,9 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
                 @click="emit('select-palette-result', result)"
                 @mousemove="emit('set-active-index', category.startIndex + index)"
               >
-                <span class="palette-row-title">{{ paletteResultTitle(result) }}</span>
+                <span class="palette-row-title">
+                  <CommandLineIcon v-if="result.kind === 'command'" aria-hidden="true" />{{ paletteResultTitle(result) }}
+                </span>
                 <span v-if="paletteResultMeta(result)" class="palette-row-meta">{{ paletteResultMeta(result) }}</span>
               </button>
               <div v-if="result.kind === 'note' && isTabMenuOpenFor(result.path)" class="palette-tab-menu" data-quick-open-tab-menu="true">
@@ -281,7 +355,7 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
                 >
                   <template v-if="!isPassageContinuation(category, index)">
                     <span class="palette-row-title">{{ result.title }}</span>
-                    <span v-if="result.folder" class="palette-row-meta">{{ result.folder }}</span>
+                    <span class="palette-row-meta">{{ result.folder || 'Root' }}</span>
                   </template>
                   <span v-if="firstPassageMatch(result)" class="palette-row-snippet">
                     <template v-for="(part, partIndex) in passageParts(firstPassageMatch(result)!)" :key="partIndex">
@@ -367,25 +441,116 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
           </section>
         </template>
         <div v-if="isActionMode && !actionSections.length" class="placeholder">No matching actions</div>
-        <div v-else-if="hasTextQuery && !paletteCategories.length && !fileResults.length" class="placeholder">No matching files</div>
+        <div v-else-if="hasTextQuery && !paletteCategories.length && !fileResults.length" class="placeholder">
+          {{ search.text.trim() ? 'No matching results' : placeholders[search.mode] }}
+        </div>
         <div v-else-if="!isActionMode && !hasTextQuery && !recentResults.length && !favoriteRows.length && !browseActionResults.length" class="placeholder">
           No recent notes yet
         </div>
       </div>
+      <footer class="search-hints">
+        <span><kbd>↑ ↓</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> {{ canOpenNote ? 'Open' : 'Select' }}</span>
+        <template v-if="canOpenNote">
+          <span><kbd>{{ mac ? 'Cmd' : 'Ctrl' }} + Enter</kbd> New tab</span>
+          <span><kbd>{{ mac ? 'Option' : 'Alt' }} + Enter</kbd> Adjacent pane</span>
+        </template>
+      </footer>
     </div>
   </div>
 </template>
 
 
 <style scoped>
-.quick-open {
+.modal-overlay.search-overlay {
+  padding-top: 6px;
+  background: color-mix(in srgb, var(--modal-backdrop) 45%, transparent);
+}
+
+@media (max-width: 840px) {
+  .modal-overlay.mac-search { padding-left: 74px; padding-right: 8px; }
+  .mac-search .quick-open { width: 100%; }
+}
+
+@media (max-width: 560px) {
+  .modal-overlay.mac-search { padding: 52px 8px 0; }
+  .mac-search .modal.quick-open { max-height: calc(100vh - 60px); }
+}
+
+.modal.quick-open {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: var(--menu-shadow);
   border-color: var(--command-palette-border);
   background: var(--command-palette-bg);
 }
 
+.search-field, .search-filters, .search-hints, .note-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--input-text);
+}
+
+.search-field {
+  padding: 7px 12px;
+  background: var(--input-bg);
+  border: 2px solid var(--accent);
+  border-radius: 11px;
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  outline: none;
+  background: transparent;
+}
+.search-field svg, .note-result svg, .palette-row-title svg {
+  display: inline-block;
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.note-result .palette-row-title { max-width: 60%; }
+.note-result svg:nth-child(3) { color: var(--accent); margin-left: 6px; }
+.palette-row-title svg { margin-right: 10px; }
+.search-filters, .search-hints {
+  padding-inline: 16px;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.search-filters { border-bottom: 1px solid var(--command-palette-border); }
+.search-filters button {
+  font-size: 13px;
+  padding: 10px 3px;
+  border-bottom: 2px solid transparent;
+}
+.search-filters button[aria-pressed="true"] { border-color: var(--accent); font-weight: 650; }
+.search-filters button:hover { color: var(--accent); }
+.search-hints {
+  border-top: 1px solid var(--command-palette-border);
+  padding-block: 10px;
+  color: var(--text-dim);
+  font-size: 11px;
+  justify-content: space-between;
+  gap: 6px;
+}
+.search-hints kbd, .search-field button {
+  font: inherit;
+  font-size: 11px;
+  border-radius: 4px;
+  background: var(--command-palette-item-bg);
+  border: 1px solid var(--command-palette-border);
+  padding: 2px 5px;
+}
 .modal-list {
-  margin-top: 8px;
-  max-height: 360px;
+  padding: 8px 12px 12px;
+  max-height: min(62vh, 550px);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -393,12 +558,12 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
 }
 
 .modal-item {
-  border: 1px solid var(--command-palette-item-border);
-  background: var(--command-palette-item-bg);
-  border-radius: 4px;
-  padding: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 9px 10px;
   text-align: left;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--command-palette-item-text);
 }
 
@@ -410,19 +575,21 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
 }
 
 .modal-item.active {
-  border-color: var(--command-palette-item-active-border);
-  background: var(--command-palette-item-active-bg);
-  color: var(--command-palette-item-active-text);
+  box-shadow: inset 3px 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--command-palette-bg));
+  color: var(--command-palette-item-text);
 }
 
 .modal-section {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
 .modal-section + .modal-section {
-  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--command-palette-border);
 }
 
 .modal-section-title {
@@ -452,16 +619,16 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--command-palette-item-border);
-  background: var(--command-palette-item-bg);
-  border-radius: 4px;
-  padding: 6px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 9px 10px;
   text-align: left;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--command-palette-item-text);
 }
 
-.palette-row-main {
+.palette-row:not(.palette-row-main) > .palette-row-main {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
@@ -492,9 +659,9 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
 }
 
 .palette-row.active {
-  border-color: var(--command-palette-item-active-border);
-  background: var(--command-palette-item-active-bg);
-  color: var(--command-palette-item-active-text);
+  box-shadow: inset 3px 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--command-palette-bg));
+  color: var(--command-palette-item-text);
 }
 
 .palette-row.unavailable {
@@ -527,7 +694,7 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
 }
 
 .palette-snippet-mark {
-  background: transparent;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
   color: inherit;
   font-weight: 700;
 }
@@ -568,9 +735,9 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
 }
 
 .palette-tab-menu-item {
-  border: 1px solid var(--command-palette-item-border);
-  background: var(--command-palette-item-bg);
-  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
   padding: 4px 8px;
   text-align: left;
   font-size: 12px;
@@ -598,12 +765,11 @@ function onQuickOpenKeydown(event: KeyboardEvent) {
   text-decoration: underline;
 }
 
-/* Narrow surfaces abbreviate secondary lines; the title stays readable and
-   the keyboard behavior is unchanged. */
+/* Locations still distinguish identically named notes on a narrow screen. */
 @media (max-width: 560px) {
-  .palette-row-meta,
-  .palette-shortcut {
-    display: none;
-  }
+  .palette-shortcut { display: none; }
+  .note-result { gap: 6px; }
+  .note-result .palette-row-title { max-width: 50%; }
+  .search-hints { justify-content: flex-start; gap: 8px 14px; }
 }
 </style>

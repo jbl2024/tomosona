@@ -179,6 +179,75 @@ describe('useEditorPathWatchers', () => {
     document.body.innerHTML = ''
   })
 
+  it('resets the holder scroll to the incoming fresh session offset before its load finishes', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+
+    const path = ref('a.md')
+    const openPaths = ref(['a.md'])
+    const holderEl = document.createElement('div')
+    document.body.appendChild(holderEl)
+    // The load of the incoming file never resolves: the scroll reset must not
+    // depend on load completion.
+    const loadCurrentFile = vi.fn(() => new Promise<void>(() => {}))
+    const sessions: Record<string, any> = {
+      'a.md': { scrollTop: 0, isLoaded: true, editor: {} },
+      'b.md': { scrollTop: 0, isLoaded: false, editor: {} }
+    }
+
+    const Harness = defineComponent({
+      setup() {
+        useEditorPathWatchers({
+          path,
+          openPaths,
+          holder: ref(holderEl),
+          currentPath: ref('a.md'),
+          nextRequestId: vi.fn(() => 1),
+          ensureSession: vi.fn((p: string) => sessions[p]),
+          setActiveSession: vi.fn(),
+          loadCurrentFile,
+          captureCaret: vi.fn(),
+          getSession: vi.fn((p: string) => sessions[p] ?? null),
+          getActivePath: vi.fn(() => 'a.md'),
+          setActivePath: vi.fn(),
+          clearActiveEditor: vi.fn(),
+          listPaths: vi.fn(() => ['a.md', 'b.md']),
+          closePath: vi.fn(),
+          resetPropertySchemaState: vi.fn(),
+          emitEmptyProperties: vi.fn(),
+          closeSlashMenu: vi.fn(),
+          closeWikilinkMenu: vi.fn(),
+          closeBlockMenu: vi.fn(),
+          hideTableToolbarAnchor: vi.fn(),
+          emitEmptyOutline: vi.fn(),
+          onMountInit: vi.fn(async () => {}),
+          onUnmountCleanup: vi.fn(async () => {})
+        })
+        return () => null
+      }
+    })
+
+    const app = createApp(Harness)
+    app.mount(root)
+    await flushUi()
+
+    // The reader scrolled file A to the bottom; the shared holder keeps that offset.
+    holderEl.scrollTop = 500
+
+    path.value = 'b.md'
+    await flushUi()
+
+    // First open of b.md (fresh session, scrollTop 0): the holder must be reset
+    // to the top immediately, not left at A's offset until the load resolves.
+    expect(sessions['a.md'].scrollTop).toBe(500)
+    expect(holderEl.scrollTop).toBe(0)
+    expect(loadCurrentFile).toHaveBeenCalledWith('b.md', { requestId: 1 })
+
+    app.unmount()
+    holderEl.remove()
+    document.body.innerHTML = ''
+  })
+
   it('captures caret from editor state even when focus is outside the holder (tab click)', async () => {
     const root = document.createElement('div')
     document.body.appendChild(root)
