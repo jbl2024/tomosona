@@ -3,6 +3,7 @@
   mapping and pointer navigation, but leaves signal extraction in editorSignals.
 -->
 <script setup lang="ts">
+import type { Transaction } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/vue-3'
 import { computed, ref, shallowRef, watch } from 'vue'
 import {
@@ -23,6 +24,7 @@ import {
   stepEditorFindMatch
 } from '../../lib/tiptap/extensions/EditorFind'
 import { getSpellcheckState } from '../../lib/tiptap/extensions/Spellcheck'
+import { createEditorRulerGeometry } from './editorRulerGeometry'
 
 const props = defineProps<{
   editor: Editor | null
@@ -44,7 +46,14 @@ const scrollTop = ref(0)
 const scrollHeight = ref(1)
 const clientHeight = ref(1)
 let ranges: EditorSignalRange[] = []
+let rangesDirty = true
 let markerSources: ReturnType<typeof readMarkerSources> | null = null
+const geometry = createEditorRulerGeometry()
+const TYPING_IDLE_MS = 120
+const MAX_MARKER_DELAY_MS = 400
+let lastEditAt = -Infinity
+let lastPaintAt = -Infinity
+let typingTimer = 0
 let rebuildFrame = 0
 let dragPointerId: number | null = null
 let dragOffset = 0
@@ -75,44 +84,84 @@ function readMarkerSources(editor: Editor) {
   }
 }
 
-function onTransaction() {
-  if (!props.editor || rebuildFrame) return
-  const next = readMarkerSources(props.editor)
-  if (markerSources && next.doc === markerSources.doc && next.matches === markerSources.matches
-    && next.query === markerSources.query && next.spelling === markerSources.spelling) return
+function stopDeferring() {
+  if (typingTimer) window.clearTimeout(typingTimer)
+  typingTimer = 0
+  lastEditAt = -Infinity
+}
+
+function invalidateLayout() {
+  stopDeferring()
+  geometry.reset()
   scheduleRebuild()
+}
+
+function onTransaction({ transaction }: { transaction: Transaction }) {
+  const editor = props.editor
+  if (!editor) return
+  const next = readMarkerSources(editor)
+  const previous = markerSources
+  if (previous && next.doc === previous.doc && next.matches === previous.matches
+    && next.query === previous.query && next.spelling === previous.spelling) return
+  markerSources = next
+  rangesDirty = true
+
+  // Appended document changes are not covered by the original step map.
+  if (!props.visible || transaction.before !== previous?.doc || transaction.doc !== next.doc
+    || !transaction.docChanged || !geometry.recordEdit(transaction)) {
+    invalidateLayout()
+    return
+  }
+
+  const now = performance.now()
+  if (typingTimer) window.clearTimeout(typingTimer)
+  typingTimer = 0
+  if (now - lastEditAt < TYPING_IDLE_MS && now - lastPaintAt < MAX_MARKER_DELAY_MS) {
+    const delay = Math.min(TYPING_IDLE_MS, MAX_MARKER_DELAY_MS - (now - lastPaintAt))
+    typingTimer = window.setTimeout(() => {
+      typingTimer = 0
+      scheduleRebuild()
+    }, delay)
+  }
+  lastEditAt = now
+  scheduleRebuild()
+}
+
+function refreshRanges() {
+  if (!rangesDirty) return
+  rangesDirty = false
+  const editor = props.editor
+  markerSources = editor ? readMarkerSources(editor) : null
+  ranges = collectEditorSignalRanges(editor)
+  emit('signal-summary', buildEditorSignalSummary(props.path, ranges, {
+    spellcheckEnabled: props.spellcheckEnabled,
+    findActive: Boolean(markerSources?.query)
+  }))
 }
 
 function rebuildMarkers() {
   rebuildFrame = 0
   const editor = props.editor
   const scroller = props.scrollElement
-  markerSources = editor ? readMarkerSources(editor) : null
-  // Status bar navigation needs document ranges even with the ruler hidden.
-  ranges = collectEditorSignalRanges(editor)
-  emit('signal-summary', buildEditorSignalSummary(props.path, ranges, {
-    spellcheckEnabled: props.spellcheckEnabled,
-    findActive: Boolean(markerSources?.query)
-  }))
-
-  if (!props.visible || !editor || !scroller) {
+  refreshRanges()
+  if (!props.visible || !editor || editor.isDestroyed || !scroller) {
     headings.value = []
     signals.value = []
     return
   }
 
+  // Keep counters and status-bar targets fresh even while deferring layout.
+  if (typingTimer) return
+  lastPaintAt = performance.now()
   syncScrollMetrics()
   const origin = scroller.getBoundingClientRect().top - scrollTop.value
-  const height = scrollHeight.value
-  const size = editor.state.doc.content.size
-  const positionPercent = (from: number) => {
-    try {
-      const coordinates = editor.view.coordsAtPos(Math.max(0, Math.min(from, size)))
-      return Math.min(100, Math.max(0, ((coordinates.top - origin) / height) * 100))
-    } catch {
-      return 0
-    }
-  }
+  const rect = editor.view.dom.getBoundingClientRect()
+  const positionPercent = geometry.beginFrame({
+    width: rect.width,
+    height: rect.height,
+    top: rect.top - origin,
+    scrollHeight: scrollHeight.value
+  }, (pos) => editor.view.coordsAtPos(pos).top - origin)
 
   headings.value = collectEditorHeadingRanges(editor).map((heading) => ({
     ...heading,
@@ -192,12 +241,21 @@ function activateSignal(signal: EditorSignalRange) {
   scrollRangeIntoView(signal, { focus: signal.kind !== 'find' })
 }
 
+function activateMarker(signal: PositionedEditorSignal) {
+  refreshRanges()
+  const { from, to } = geometry.currentRange(signal)
+  if (from >= to) return
+  const current = ranges.find((item) => item.kind === signal.kind && item.from < to && item.to > from)
+  if (current) activateSignal(current)
+}
+
 function activateHeading(heading: PositionedHeading) {
-  scrollRangeIntoView(heading)
+  scrollRangeIntoView(geometry.currentRange(heading))
 }
 
 function navigateSignal(kind: EditorSignalKind, direction: EditorSignalDirection) {
   const editor = props.editor
+  refreshRanges()
   const available = ranges.filter((signal) => signal.kind === kind).sort((left, right) => left.from - right.from)
   if (!editor || !available.length) return
 
@@ -236,22 +294,29 @@ watch(() => [props.editor, props.scrollElement, props.visible], (_value, _oldVal
   const scroller = props.visible ? props.scrollElement : null
   editor?.on('transaction', onTransaction)
   scroller?.addEventListener('scroll', syncScrollMetrics, { passive: true })
-  const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleRebuild) : null
+  const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidateLayout) : null
   if (scroller) observer?.observe(scroller)
-  scheduleRebuild()
+  if (editor && !editor.isDestroyed) observer?.observe(editor.view.dom)
+  invalidateLayout()
 
   onCleanup(() => {
     editor?.off('transaction', onTransaction)
     scroller?.removeEventListener('scroll', syncScrollMetrics)
     observer?.disconnect()
+    stopDeferring()
+    geometry.reset()
     if (rebuildFrame) window.cancelAnimationFrame(rebuildFrame)
     rebuildFrame = 0
+    rangesDirty = true
     markerSources = null
     ranges = []
   })
 }, { immediate: true, flush: 'post' })
 
-watch(() => [props.path, props.spellcheckEnabled], scheduleRebuild)
+watch(() => [props.path, props.spellcheckEnabled], () => {
+  rangesDirty = true
+  invalidateLayout()
+})
 
 defineExpose({ navigateSignal })
 </script>
@@ -274,7 +339,7 @@ defineExpose({ navigateSignal })
   >
     <button
       v-for="(heading, index) in headings"
-      :key="`heading:${heading.from}:${index}`"
+      :key="`heading:${index}`"
       type="button"
       class="editor-ruler-heading"
       :class="`editor-ruler-heading--h${heading.level}`"
@@ -286,7 +351,7 @@ defineExpose({ navigateSignal })
     />
     <button
       v-for="(signal, index) in signals"
-      :key="`${signal.kind}:${signal.from}:${signal.to}:${index}`"
+      :key="`${signal.kind}:${index}`"
       type="button"
       class="editor-ruler-signal"
       :class="`editor-ruler-signal--${signal.kind}`"
@@ -297,7 +362,7 @@ defineExpose({ navigateSignal })
       :title="signal.kind === 'spellcheck' ? 'Spelling issue' : signal.kind === 'find' ? 'Search result' : 'Link'"
       :aria-label="signal.kind === 'spellcheck' ? 'Go to spelling issue' : signal.kind === 'find' ? 'Go to search result' : 'Go to link'"
       @pointerdown.stop
-      @click.stop="activateSignal(signal)"
+      @click.stop="activateMarker(signal)"
     />
     <span class="editor-ruler-viewport" :style="viewportStyle" aria-hidden="true" />
   </div>

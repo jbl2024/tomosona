@@ -18,6 +18,8 @@ async function flushRuler() {
 
 describe('EditorRuler', () => {
   afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.body.innerHTML = ''
   })
 
@@ -78,6 +80,32 @@ describe('EditorRuler', () => {
     return { root, scroller, editor, coords, bounds, visible, rulerRef, summaries, scrollTo, app }
   }
 
+  it('reuses shifted markers and navigates to the new positions after typing', async () => {
+    const { editor, root, app } = await mountRuler({ repeats: 5 })
+    try {
+      const links = Array.from(root.querySelectorAll<HTMLButtonElement>('.editor-ruler-signal--link'))
+      const headings = Array.from(root.querySelectorAll<HTMLButtonElement>('.editor-ruler-heading'))
+      editor.view.dispatch(editor.state.tr.insertText('New words ', 1))
+      await flushRuler()
+      expect(headings[0].title).toBe('New words Heading')
+      const expected: number[] = []
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === 'linked text') expected.push(pos)
+      })
+      expect(links).toHaveLength(5)
+      expect(expected).toHaveLength(5)
+      for (const [i, link] of links.entries()) {
+        expect(link.isConnected).toBe(true)
+        link.click()
+        expect(editor.state.selection.from).toBe(expected[i])
+        expect(editor.state.selection.to).toBe(expected[i] + 11)
+      }
+    } finally {
+      app.unmount()
+      editor.destroy()
+    }
+  })
+
   it('skips selection-only transactions and measures the scroller once per frame on large notes', async () => {
     const { editor, coords, bounds, summaries, app } = await mountRuler({ repeats: 500 })
     try {
@@ -92,9 +120,8 @@ describe('EditorRuler', () => {
       expect(summaries).toHaveLength(initialCount)
 
       editor.view.dispatch(editor.state.tr.insertText('x'))
-      editor.view.dispatch(editor.state.tr.insertText('y'))
       await flushRuler()
-      expect(coords).toHaveBeenCalledTimes(1000)
+      expect(coords).toHaveBeenCalledTimes(1)
       expect(bounds).toHaveBeenCalledTimes(1)
 
       setEditorFindSearch(editor, { query: 'Find' })
@@ -105,6 +132,80 @@ describe('EditorRuler', () => {
       editor.commands.setTextSelection(5)
       await flushRuler()
       expect(coords).not.toHaveBeenCalled()
+    } finally {
+      app.unmount()
+      editor.destroy()
+    }
+  })
+
+  it('defers repeated typing while keeping counts and shifted link targets current', async () => {
+    const { root, editor, coords, summaries, app } = await mountRuler()
+    try {
+      setEditorFindSearch(editor, { query: 'xyz' })
+      await flushRuler()
+      vi.useFakeTimers()
+      const link = root.querySelector<HTMLButtonElement>('.editor-ruler-signal--link')!
+      editor.view.dispatch(editor.state.tr.insertText('x', 1))
+      vi.advanceTimersByTime(20)
+      await nextTick()
+      coords.mockClear()
+      editor.view.dispatch(editor.state.tr.insertText('yz', 2))
+      vi.advanceTimersByTime(30)
+      await nextTick()
+      expect(coords).not.toHaveBeenCalled()
+      expect(summaries[summaries.length - 1]).toMatchObject({ findCount: 1 })
+      expect(root.querySelector('.editor-ruler-signal--find')).toBeNull()
+      link.click()
+      const { from, to } = editor.state.selection
+      expect(editor.state.doc.textBetween(from, to)).toBe('linked text')
+      vi.advanceTimersByTime(120)
+      await nextTick()
+      expect(root.querySelector('.editor-ruler-signal--find')).toBeTruthy()
+      expect(root.querySelector('.editor-ruler-heading')?.getAttribute('title')).toBe('xyzHeading')
+    } finally {
+      app.unmount()
+      editor.destroy()
+    }
+  })
+
+  it('bounds continuous typing delays and cancels pending work on unmount', async () => {
+    const { editor, coords, app } = await mountRuler()
+    vi.useFakeTimers()
+    try {
+      coords.mockClear()
+      for (let i = 0; i < 10; i++) {
+        editor.view.dispatch(editor.state.tr.insertText('x', 1))
+        vi.advanceTimersByTime(50)
+      }
+      expect(coords).toHaveBeenCalledTimes(2)
+    } finally {
+      app.unmount()
+      editor.destroy()
+    }
+    coords.mockClear()
+    vi.advanceTimersByTime(500)
+    expect(coords).not.toHaveBeenCalled()
+  })
+
+  it('remeasures every marker on resize and structural changes', async () => {
+    let resize = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const { editor, root, coords, app } = await mountRuler()
+    try {
+      coords.mockClear()
+      coords.mockImplementation(() => ({ top: 300, bottom: 320, left: 0, right: 0 }))
+      resize()
+      await flushRuler()
+      expect(coords).toHaveBeenCalledTimes(2)
+      expect(root.querySelector<HTMLElement>('.editor-ruler-heading')?.style.top).toBe('25%')
+      coords.mockClear()
+      editor.view.dispatch(editor.state.tr.split(3))
+      await flushRuler()
+      expect(coords.mock.calls.length).toBeGreaterThanOrEqual(2)
     } finally {
       app.unmount()
       editor.destroy()
