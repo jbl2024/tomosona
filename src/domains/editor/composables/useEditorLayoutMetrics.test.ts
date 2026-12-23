@@ -3,6 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEditorLayoutMetrics } from './useEditorLayoutMetrics'
 
 describe('useEditorLayoutMetrics', () => {
+  function mountEditor() {
+    const holder = document.createElement('div')
+    const contentShell = document.createElement('div')
+    holder.append(contentShell)
+    document.body.append(holder)
+    return { holder, contentShell }
+  }
+
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
@@ -11,6 +19,7 @@ describe('useEditorLayoutMetrics', () => {
   })
 
   afterEach(() => {
+    document.body.replaceChildren()
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -39,8 +48,7 @@ describe('useEditorLayoutMetrics', () => {
   })
 
   it('updates gutter hitbox width from holder/content geometry', () => {
-    const holder = document.createElement('div')
-    const contentShell = document.createElement('div')
+    const { holder, contentShell } = mountEditor()
     contentShell.style.paddingLeft = '12px'
 
     vi.spyOn(holder, 'getBoundingClientRect').mockReturnValue({
@@ -84,8 +92,7 @@ describe('useEditorLayoutMetrics', () => {
   })
 
   it('syncs on scroll through callback after gutter refresh', () => {
-    const holder = document.createElement('div')
-    const contentShell = document.createElement('div')
+    const { holder, contentShell } = mountEditor()
     contentShell.style.paddingLeft = '4px'
     vi.spyOn(holder, 'getBoundingClientRect').mockReturnValue({
       left: 0,
