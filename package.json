@@ -53,7 +53,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/nspell": "^2.1.6",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-v8": "^5.0.5",
