@@ -29,7 +29,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
     "@heroicons/vue": "^2.2.0",
-    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.2",
     "@tiptap/extension-code-block": "^3.35.1",
     "@tiptap/extension-code-block-lowlight": "^3.35.1",
